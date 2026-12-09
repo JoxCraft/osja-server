@@ -7,7 +7,7 @@ function verifyComps(source,catalog,builds) {
  const start=source.indexOf("const BUILD_STORAGE=");
  const end=source.indexOf("let previewCard",start);
  assert(start>=0&&end>start,"Composition code missing");
- const nodes=new Map(),storage=new Map(),calls=[],listeners={};
+ const nodes=new Map(),storage=new Map(),calls=[],listeners={};let nextId=0;
  const element=()=>({value:'',checked:false,innerHTML:'',textContent:'',dataset:{},open:false,select(){},setAttribute(name,value){this[name]=String(value);}});
  const $=s=>{if(!nodes.has(s))nodes.set(s,element());return nodes.get(s);};
  const $$=s=>{
@@ -22,7 +22,7 @@ function verifyComps(source,catalog,builds) {
  const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const openModal=(type,html)=>{calls.push(type);for(const m of html.matchAll(/<(?:input|textarea)[^>]*id="([^"]+)"[^>]*>/g)){const el=$('#'+m[1]);el.value=m[0].match(/value="([^"]*)"/)?.[1]||'';}};
  const run=new Function('$','$$','localStorage','S','builds','escape','art','nameOf','description','previewKeywords','modalHeader','openModal','closeModal','toast','renderDeck','labels','crypto',source.slice(start,end)+'\nreturn {renderComps,readCustomBuilds,isFavorite,deckBuildTools,serializeBuild};');
- const api=run($,$$,localStorage,S,builds,escape,()=>'',a=>a.name,a=>a.text||'',()=>'',()=>'',openModal,()=>{},m=>calls.push(m),()=>calls.push('renderDeck'),{}, {randomUUID:()=> 'test-build-id'});
+ const api=run($,$$,localStorage,S,builds,escape,()=>'',a=>a.name,a=>a.text||'',()=>'',()=>'',openModal,()=>{},m=>calls.push(m),()=>calls.push('renderDeck'),{}, {randomUUID:()=> 'test-build-id-'+(++nextId)});
  api.renderComps();
  assert(typeof $('#new-build').onclick==='function','New build handler missing');
  assert(typeof $('#import-build').onclick==='function','Import handler missing');
@@ -48,11 +48,27 @@ function verifyComps(source,catalog,builds) {
  for(const x of core){const node=listeners['[data-build-key]'].find(el=>el.dataset.buildKey===x.key);assert(node,'Missing editor option');node.checked=true;node.onchange();}
  $('#save-custom-build').onclick();
  assert(api.readCustomBuilds().length===1&&api.readCustomBuilds()[0].name==='Test custom','Custom build not saved');
- listeners['[data-favorite]'][0].onclick({preventDefault(){},stopPropagation(){}});
+ assert(api.isFavorite(api.readCustomBuilds()[0],true),'New build is not favorited by default');
+ listeners['[data-favorite]'][0].onclick();
+ assert(!api.isFavorite(api.readCustomBuilds()[0],true),'New build cannot be unfavorited');
+ listeners['[data-build-edit]'][0].onclick();
+ $('#custom-build-name').value='Test custom';
+ $('#save-custom-build').onclick();
+ assert(!api.isFavorite(api.readCustomBuilds()[0],true),'Editing re-favorited an unfavorited build');
+ listeners['[data-favorite]'][0].onclick();
  assert(api.isFavorite(api.readCustomBuilds()[0],true),'Custom favorite not saved');
+ listeners['[data-build-edit]'].find(el=>el.dataset.local==='0').onclick();
+ $('#custom-build-name').value='Copied build';
+ $('#save-custom-build').onclick();
+ assert(api.readCustomBuilds().length===2&&api.isFavorite(api.readCustomBuilds()[1],true),'Copied build not favorited by default');
+ $('#import-build').onclick();
+ $('#import-build-code').value=api.serializeBuild({...builds[0],name:'Imported build'});
+ $('#import-build-confirm').onclick();
+ $('#save-custom-build').onclick();
+ assert(api.readCustomBuilds().length===3&&api.isFavorite(api.readCustomBuilds()[2],true),'Imported build not favorited by default');
  api.deckBuildTools();assert($('#deck-build-tools').innerHTML.includes('Test custom'),'Custom favorite missing in fight');
  $('#new-build').onclick();assert(typeof $('#save-custom-build').onclick==='function','Editor cannot reopen');
- return {exampleFavorites:1,customFavorites:1,customBuilds:1,applyChecked:true};
+ return {exampleFavorites:1,customFavorites:3,customBuilds:3,applyChecked:true};
 }
 
 test('composition handlers initialize, persist favorites, create builds and apply favorite loadouts',()=>verifyComps(readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),JSON.parse(readFileSync(new URL('../public/catalog.json',import.meta.url),'utf8')),builds));
