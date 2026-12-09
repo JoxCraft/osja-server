@@ -50,3 +50,12 @@ test('Pages entry point serves the game, signs room credentials, and hides deplo
   const routes=JSON.parse(readFileSync('_routes.json','utf8'));
   assert.deepEqual(routes,{version:1,include:['/*'],exclude:[]});
 });
+test('Pages allows token requests and WebSockets to Ably’s primary endpoint',async()=>{
+  const source=readFileSync('_worker.js','utf8');
+  const pages=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default;
+  const page=await pages.fetch(new Request('https://osja.test/'),{});
+  const connectSources=page.headers.get('content-security-policy').split(';')
+    .map(directive=>directive.trim().split(/\s+/)).find(([name])=>name==='connect-src');
+  assert.ok(connectSources.includes('https://main.realtime.ably.net'),'allow Ably token requests');
+  assert.ok(connectSources.includes('wss://main.realtime.ably.net'),'allow Ably WebSocket connections');
+});
