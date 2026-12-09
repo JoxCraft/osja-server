@@ -107,7 +107,7 @@ class Client:
             choices = [id(ability) for ability in copy_owner.stats.attacken
                        if eng.can_copy_alles(copy_owner, ability)]
             if not choices:
-                raise ValueError('Alles oder nichts requires an ability without a limited-use or Super keyword.')
+                raise ValueError('Choose an ability of the casting character without a limited-use or Super keyword.')
             result = await self.choose('copy-ability', choices)
         char = resolve_char(result['char'])
         if friendly_ability_pid is not None and char.spieler_id != friendly_ability_pid:

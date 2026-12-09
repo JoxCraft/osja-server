@@ -419,7 +419,7 @@ async def attacke_gewählt(lobby: Lobby, owner: Spieler | Monster, attacke: Atta
         t_1, t_atk, t_stk, t_2 = await ask_targets(lobby, lobby.clients[owner.spieler_id].client, l[0], l[1], l[2],
                                                    l[3], optional_stack=attacke.attacke.name == "Schild und Schwert",
                                                    friendly_ability_pid=ability_target_owner(attacke.attacke, owner),
-                                                   copy_owner=owner if attacke.attacke.name == Alles_oder_nichts.name else None)
+                                                   copy_owner=owner if attacke.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)
         await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)
 
 
@@ -1065,7 +1065,8 @@ async def attacken_ausführen(lobby: Lobby):
                                                                            lobby.clients[atk.owner.spieler_id].client,
                                                                            l_ask[0], l_ask[1], l_ask[2], l_ask[3],
                                                                            optional_stack=dupe.attacke.name == "Schild und Schwert",
-                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner))
+                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner),
+                                                                           copy_owner=atk.owner if dupe.attacke.name == Lebenslehre.name else None)
                                 a_e = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
                                                         t_atk=t_atk, t_stk=t_stk, t_2=t_2)
                                 a_e2 = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
@@ -1137,7 +1138,7 @@ async def attacken_ausführen(lobby: Lobby):
                                                           t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],
                                                           optional_stack=t_atk.attacke.name == "Schild und Schwert",
                                                           friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),
-                                                          copy_owner=t_1 if t_atk.attacke.name == Alles_oder_nichts.name else None)
+                                                          copy_owner=t_1 if t_atk.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)
                                         if kein_Schaden in keys:
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d,
@@ -1193,16 +1194,11 @@ async def attacken_ausführen(lobby: Lobby):
                         case "Lebender Schild":
                             atk.t_1.stats.spott = 1
                         case "Lebenslehre":
-                            if atk.t_1 == atk.owner:
-                                keys = set(atk.t_atk.x_keywords) | set(atk.t_atk.attacke.keywords)
-                                okay = True
-                                for key in keys:
-                                    if key.category <= 1:
-                                        okay = False
-                                if okay:
-                                    lehre(atk.t_2, atk.t_atk.attacke)
-                                    if atk.t_atk not in lobby.clients[atk.owner.spieler_id - 1].spieler.atk_known:
-                                        lobby.clients[atk.owner.spieler_id - 1].spieler.atk_known.append(atk.t_atk)
+                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
+                                lehre(atk.t_2, atk.t_atk.attacke)
+                                known = lobby.clients[1 - atk.owner.spieler_id].spieler.atk_known
+                                if not any(item is atk.t_atk for item in known):
+                                    known.append(atk.t_atk)
                         case "Lehren":
                             lehre(atk.t_1, Schwertschlag)
                         case "Letzte Chance":

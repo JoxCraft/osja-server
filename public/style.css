@@ -235,3 +235,12 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .hand-grid .ability-card.cooldown-locked .card-counters{position:relative;z-index:6}
 .hand-grid .ability-card.cooldown-locked .card-art,.hand-grid .ability-card.cooldown-locked .card-content{opacity:1}
 @media(max-width:700px){.card-lock-mark svg{width:26px;height:26px}.card-lock-mark strong{font-size:23px}}
+
+/* Reserve a dedicated strip for horizontal monster scrolling below HP labels.
+   Preserve the original sprite baseline on both wide and narrow screens. */
+.monster-lane{height:calc(34% + 16px);bottom:calc(13% - 16px)!important;padding:0 2px 12px;scrollbar-width:thin;scrollbar-color:#777389 transparent;overscroll-behavior-x:contain}
+.monster-lane::-webkit-scrollbar{height:5px}
+.monster-lane::-webkit-scrollbar-track{background:transparent}
+.monster-lane::-webkit-scrollbar-thumb{background:#777389;border-radius:4px}
+.monster-lane .monster-token{flex-shrink:0}
+@media(max-width:700px){.monster-lane{height:calc(24% + 16px);bottom:calc(14% - 16px)!important}}

@@ -14,11 +14,11 @@ completed = completed.replace('case "Schuss und Schlag":\n                      
                             await completed_split_strike(lobby, atk)''')
 # Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.
 assert "l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)" in completed
-completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\",\n                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner),\n                                                   copy_owner=owner if attacke.attacke.name == Alles_oder_nichts.name else None)\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
+completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\",\n                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner),\n                                                   copy_owner=owner if attacke.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
 assert "l_ask[0], l_ask[1], l_ask[2], l_ask[3])" in completed
-completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\",\n                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner))", 1)
+completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\",\n                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner),\n                                                                           copy_owner=atk.owner if dupe.attacke.name == Lebenslehre.name else None)", 1)
 assert "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])" in completed
-completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\",\n                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),\n                                                          copy_owner=t_1 if t_atk.attacke.name == Alles_oder_nichts.name else None)", 1)
+completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\",\n                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),\n                                                          copy_owner=t_1 if t_atk.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)", 1)
 assert "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)" in completed
 completed = completed.replace("case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)", "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)\n                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):\n                                block(lobby, atk.t_stk, 50)", 1)
 assert "    nodmg: bool = False\n\n\n@dataclass\nclass Stack:" in completed
@@ -90,6 +90,25 @@ resolve_copy = 'case "Alles oder nichts":\n                            if atk.t_
 assert resolve_copy in completed
 completed = completed.replace(resolve_copy, '''case "Alles oder nichts":
                             if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):''', 1)
+# Lebenslehre can teach only an eligible ability belonging to its caster.
+old_teach = '''case "Lebenslehre":
+                            if atk.t_1 == atk.owner:
+                                keys = set(atk.t_atk.x_keywords) | set(atk.t_atk.attacke.keywords)
+                                okay = True
+                                for key in keys:
+                                    if key.category <= 1:
+                                        okay = False
+                                if okay:
+                                    lehre(atk.t_2, atk.t_atk.attacke)
+                                    if atk.t_atk not in lobby.clients[atk.owner.spieler_id - 1].spieler.atk_known:
+                                        lobby.clients[atk.owner.spieler_id - 1].spieler.atk_known.append(atk.t_atk)'''
+assert old_teach in completed
+completed = completed.replace(old_teach, '''case "Lebenslehre":
+                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
+                                lehre(atk.t_2, atk.t_atk.attacke)
+                                known = lobby.clients[1 - atk.owner.spieler_id].spieler.atk_known
+                                if not any(item is atk.t_atk for item in known):
+                                    known.append(atk.t_atk)''', 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 

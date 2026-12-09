@@ -32,7 +32,7 @@ const descriptions={
  'Langsam, aber sicher':'Deal 10 damage for each of your successfully resolved abilities, including this one.',
  'Lebender Baum':'Summon a 0 / 150 monster.',
  'Lebender Schild':'Give a character Taunt. Damage is redirected to a random ally with Taunt.',
- 'Lebenslehre':'Teach a monster one of your abilities that has neither a limited-use nor a Super keyword.',
+ 'Lebenslehre':'Teach a monster one of the caster’s abilities without a limited-use or Super keyword.',
  'Lehren':'Give a character the 100-damage Schwertschlag ability.',
  'Letzte Chance':'Negate your next lethal hit and restore up to 50 health.',
  'Letzter Wille':'Deal 5 × 20 damage. Modifiers apply to each hit before the total is dealt.',

@@ -121,6 +121,43 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_monster_lebenslehre_only_copies_its_own_eligible_abilities(self):
+        for source in ('mage', 'other_monster', 'limited', 'self'):
+            with self.subTest(source=source):
+                g, mage, enemy = game(ext)
+                ext.monster(g, mage, 0, 50)
+                ext.monster(g, mage, 0, 50)
+                caster, recipient = mage.monster
+                caster.stats.atk_eingesetzt = (False, False)
+                teach = ext.AttackeBesitz(ext.Lebenslehre)
+                own_ability = ext.AttackeBesitz(ext.Lebender_Schild)
+                limited = ext.AttackeBesitz(ext.Finale)
+                caster.stats.attacken = [teach, own_ability, limited]
+                mage_ability = ext.AttackeBesitz(ext.Schwertschlag)
+                mage.stats.attacken = [mage_ability]
+                other_ability = recipient.stats.attacken[0]
+                target, chosen = {
+                    'mage': (mage, mage_ability),
+                    'other_monster': (recipient, other_ability),
+                    'limited': (caster, limited),
+                    'self': (caster, own_ability)
+                }[source]
+                async def choose(copy_owner):
+                    self.assertIs(copy_owner, caster)
+                    return target, chosen
+                async def choose_character():
+                    return recipient
+                g.clients[0].client.getatktarget = choose
+                g.clients[0].client.getcharactertarget = choose_character
+                if source != 'self':
+                    with self.assertRaisesRegex(ValueError, 'casting character'):
+                        await ext.attacke_gewählt(g, caster, teach)
+                    self.assertEqual(teach.n_used, 0)
+                    self.assertFalse(any(a.attacke is ext.Lebender_Schild for a in recipient.stats.attacken))
+                else:
+                    await ext.attacke_gewählt(g, caster, teach)
+                    self.assertTrue(any(a.attacke is ext.Lebender_Schild for a in recipient.stats.attacken))
+
     async def test_alles_oder_nichts_rejects_limited_super_and_other_characters(self):
         for definition, enemy_target in ((ext.Finale, False), (ext.Konter, False), (ext.Hartes_Training, True)):
             with self.subTest(ability=definition.name, enemy=enemy_target):
