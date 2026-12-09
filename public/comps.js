@@ -73,14 +73,14 @@ export const builds=[
     "name": "Schneesturm Aggro",
     "core": [
       "Schneesturm",
-      "Schneller",
+      "Schnell_Atk",
       "Verführerisches_Angebot",
       "Messerstich",
       "Zwei_Wünsche",
       "Verrat"
     ],
     "skirmish": [],
-    "strategy": "Play Fast and Extra abilities in opposing turns; pressure their health with Schneesturm while limiting your own exposure.",
+    "strategy": "Use Schnell on Messerstich during the opponent's turn to give it Fast in the end windows without losing its damage. Play eligible Extras before spending your next normal slot. Verrat adds Fast damage; Zwei Wünsche protects your pressure.",
     "experimental": false
   },
   {
@@ -132,7 +132,7 @@ export const builds=[
       "Gelbe_Karte",
       "Verführerisches_Angebot",
       "Verrat",
-      "Schneller",
+      "Schnell_Atk",
       "Immer_vorbereitet"
     ],
     "skirmish": [
@@ -140,7 +140,7 @@ export const builds=[
       "Doppelter_Spott",
       "Grüne_Karte"
     ],
-    "strategy": "Protect the second Gelbe Karte resolution and use Grüne Karte to manipulate the global count.",
+    "strategy": "Use Zweite Chance to play Gelbe Karte twice. Schnell lets you move Gelbe Karte into an end window without losing its damage. Protect the second resolution and use Grüne Karte to adjust the global count.",
     "experimental": false
   },
   {
