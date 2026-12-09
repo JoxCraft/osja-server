@@ -368,8 +368,14 @@ class Lobby:
 lobbies = []
 
 
+def can_copy_alles(owner: Spieler | Monster, ability: AttackeBesitz) -> bool:
+    return any(item is ability for item in owner.stats.attacken) and all(
+        key.category not in (0, 1) for key in (*ability.attacke.keywords, *ability.x_keywords)
+    )
+
+
 async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
-                      t_2: bool = False, optional_stack: bool = False):
+                      t_2: bool = False, optional_stack: bool = False, copy_owner: Spieler | Monster | None = None):
     old_prio = lobby.priority
     lobby.priority = [index for index, element in enumerate(lobby.clients) if element.client == client][0]
     a: Spieler | Monster | None
@@ -378,7 +384,16 @@ async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = Fal
     d: Spieler | Monster | None
     a, b, c, d = None, None, None, None
     if t_atk:
-        a, b = await client.getatktarget()
+        if copy_owner is None:
+            a, b = await client.getatktarget()
+        else:
+            try:
+                a, b = await client.getatktarget(copy_owner)
+                if a is not copy_owner or not can_copy_alles(copy_owner, b):
+                    raise ValueError("Choose one of the casting character’s abilities without a limited-use or Super keyword.")
+            except Exception:
+                lobby.priority = old_prio
+                raise
         known = lobby.clients[1 - a.spieler_id].spieler.atk_known
         if not any(item is b for item in known):
             known.append(b)
@@ -396,7 +411,8 @@ async def attacke_gewählt(lobby: Lobby, owner: Spieler | Monster, attacke: Atta
     if lobby.phase == 2:
         l = attacke.attacke.targets
         t_1, t_atk, t_stk, t_2 = await ask_targets(lobby, lobby.clients[owner.spieler_id].client, l[0], l[1], l[2],
-                                                   l[3], optional_stack=attacke.attacke.name == "Schild und Schwert")
+                                                   l[3], optional_stack=attacke.attacke.name == "Schild und Schwert",
+                                                   copy_owner=owner if attacke.attacke.name == Alles_oder_nichts.name else None)
         await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)
 
 
@@ -1034,7 +1050,7 @@ async def attacken_ausführen(lobby: Lobby):
                                 await check_winner(lobby)
                     match atk.attacke.name:
                         case "Alles oder nichts":
-                            if atk.t_1 == atk.owner:
+                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
                                 dupe = replace(atk.t_atk, attacke=replace(atk.t_atk.attacke, type=2))
                                 attacke_zerstören(atk.t_1, atk.t_atk)
                                 l_ask = dupe.attacke.targets
@@ -1111,7 +1127,8 @@ async def attacken_ausführen(lobby: Lobby):
                                         a,b,c,d = await ask_targets(lobby,client=lobby.clients[atk.owner.spieler_id].client,
                                                           t_1=t_atk.attacke.targets[0],t_atk=t_atk.attacke.targets[1],
                                                           t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],
-                                                          optional_stack=t_atk.attacke.name == "Schild und Schwert")
+                                                          optional_stack=t_atk.attacke.name == "Schild und Schwert",
+                                                          copy_owner=t_1 if t_atk.attacke.name == Alles_oder_nichts.name else None)
                                         if kein_Schaden in keys:
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d,

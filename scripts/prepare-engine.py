@@ -38,6 +38,42 @@ assert "end_time = ((lobby.turntime + 1) // 5) * 5 + 3" in completed
 completed = completed.replace("end_time = ((lobby.turntime + 1) // 5) * 5 + 3", "end_time = (lobby.turntime // 5 + (lobby.turntime % 5 >= 3)) * 5 + 3", 1)
 assert "Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell" in completed
 completed = completed.replace("Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell", "Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.", 1)
+# Alles oder nichts copies only the caster's non-limited, non-Super abilities.
+target_start = "async def ask_targets(lobby: Lobby,"
+assert target_start in completed
+completed = completed.replace(target_start, '''def can_copy_alles(owner: Spieler | Monster, ability: AttackeBesitz) -> bool:
+    return any(item is ability for item in owner.stats.attacken) and all(
+        key.category not in (0, 1) for key in (*ability.attacke.keywords, *ability.x_keywords)
+    )
+
+
+''' + target_start, 1)
+assert "optional_stack: bool = False):" in completed
+completed = completed.replace("optional_stack: bool = False):",
+                              "optional_stack: bool = False, copy_owner: Spieler | Monster | None = None):", 1)
+assert "        a, b = await client.getatktarget()" in completed
+completed = completed.replace("        a, b = await client.getatktarget()", '''        if copy_owner is None:
+            a, b = await client.getatktarget()
+        else:
+            try:
+                a, b = await client.getatktarget(copy_owner)
+                if a is not copy_owner or not can_copy_alles(copy_owner, b):
+                    raise ValueError("Choose one of the casting character’s abilities without a limited-use or Super keyword.")
+            except Exception:
+                lobby.priority = old_prio
+                raise''', 1)
+direct_target = 'optional_stack=attacke.attacke.name == "Schild und Schwert")'
+assert direct_target in completed
+completed = completed.replace(direct_target, '''optional_stack=attacke.attacke.name == "Schild und Schwert",
+                                                   copy_owner=owner if attacke.attacke.name == Alles_oder_nichts.name else None)''', 1)
+forced_target = 'optional_stack=t_atk.attacke.name == "Schild und Schwert")'
+assert forced_target in completed
+completed = completed.replace(forced_target, '''optional_stack=t_atk.attacke.name == "Schild und Schwert",
+                                                          copy_owner=t_1 if t_atk.attacke.name == Alles_oder_nichts.name else None)''', 1)
+resolve_copy = 'case "Alles oder nichts":\n                            if atk.t_1 == atk.owner:'
+assert resolve_copy in completed
+completed = completed.replace(resolve_copy, '''case "Alles oder nichts":
+                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):''', 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 

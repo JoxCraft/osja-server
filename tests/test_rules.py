@@ -120,6 +120,57 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_alles_oder_nichts_rejects_limited_super_and_other_characters(self):
+        for definition, enemy_target in ((ext.Finale, False), (ext.Konter, False), (ext.Hartes_Training, True)):
+            with self.subTest(ability=definition.name, enemy=enemy_target):
+                g, owner, enemy = game(ext)
+                copy = ext.AttackeBesitz(ext.Alles_oder_nichts)
+                chosen = ext.AttackeBesitz(definition)
+                target = enemy if enemy_target else owner
+                owner.stats.attacken = [copy]
+                target.stats.attacken.append(chosen)
+
+                async def choose(copy_owner):
+                    self.assertIs(copy_owner, owner)
+                    return target, chosen
+
+                g.clients[0].client.getatktarget = choose
+                with self.assertRaisesRegex(ValueError, 'limited-use or Super'):
+                    await ext.attacke_gewählt(g, owner, copy)
+                self.assertIn(chosen, target.stats.attacken)
+                self.assertEqual(copy.n_used, 0)
+                self.assertFalse(g.events)
+
+    async def test_alles_oder_nichts_resolves_two_copies_after_the_next_opposing_turn(self):
+        g, owner, enemy = game(ext)
+        owner.stop_start = True
+        copy = ext.AttackeBesitz(ext.Alles_oder_nichts)
+        chosen = ext.AttackeBesitz(ext.Schwertschlag)
+        owner.stats.attacken = [copy, chosen]
+        chosen_targets = []
+
+        async def choose(copy_owner):
+            self.assertIs(copy_owner, owner)
+            return owner, chosen
+
+        async def choose_character():
+            chosen_targets.append(enemy)
+            return enemy
+
+        g.clients[0].client.getatktarget = choose
+        g.clients[0].client.getcharactertarget = choose_character
+        await ext.attacke_gewählt(g, owner, copy)
+        self.assertNotIn(chosen, owner.stats.attacken)
+        self.assertEqual(chosen_targets, [enemy])
+        self.assertEqual([event.time for event in g.events], [10, 10])
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (6, 500))
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (7, 500))
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (10, 340))
+        self.assertEqual(chosen_targets, [enemy])
+
     async def test_schnell_targets_revealed_before_counter_and_no_duplicate(self):
         g,a,b=game(ext); b.stop_react=True
         target=ext.AttackeBesitz(ext.Schwertschlag)

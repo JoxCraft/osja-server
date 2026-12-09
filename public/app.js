@@ -11,7 +11,7 @@ let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,pr
 const pendingRPC=new Map(),seenRPC=new Map();
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
- 'Alles oder nichts':'Remove one of your abilities. Resolve it twice at the end of the next opposing turn.',
+ 'Alles oder nichts':'Remove one of the casting character’s abilities without a limited-use or Super keyword. Choose its targets when this resolves. It resolves twice after the next opposing turn’s End II, before the following Start I.',
  'Alles wird gut!':'Bring two random monsters back from your graveyard.',
  'Bitte extra!':'Counter an Extra ability on the stack.',
  'Feuerkobold':'Summon a 0 / 50 monster. Deal 50 damage.',
@@ -333,6 +333,15 @@ window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
 function botChoice(kind,state){
   const me=state.players[1],enemy=state.players[0];
   if(kind==='stack')return state.stack.filter(a=>a.status===0&&a.owner===0).at(-1)?.index??state.stack.filter(a=>a.status===0).at(-1)?.index??0;
+  if(kind==='copy-ability'){
+    const ab_id=state.copy_targets[0];
+    for(const player of state.players){
+      if(player.attacks.some(a=>a.ab_id===ab_id))return {char:{pid:player.pid,kind:'player'},ab_id};
+      const monster=player.monsters.find(m=>m.attacks.some(a=>a.ab_id===ab_id));
+      if(monster)return {char:{pid:player.pid,kind:'monster',index:monster.index},ab_id};
+    }
+    throw new Error('No eligible ability to copy.');
+  }
   if(kind==='ability'){const a=enemy.attacks.find(a=>!a.keywords.includes('Passiv'))||me.attacks[0];return {char:{pid:a===me.attacks[0]?1:0,kind:'player'},ab_id:a.ab_id};}
   const name=state.stack.at(-1)?.name||'';
   return {pid:/Heilung|Horizont|Schild/.test(name)?1:0,kind:'player'};
@@ -341,7 +350,7 @@ function chooseUI(kind,state){
   return new Promise((resolve,reject)=>{
     const finish=v=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;resolve(v);};
     S.cancelChoice=()=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;reject(new Error('Ability cancelled.'));};
-    const me=state.players[state.viewer],enemy=state.players[1-state.viewer];let content='';
+    let content='';
     const chars=[...state.players.flatMap(p=>[{...p,kind:'player'},...p.monsters])];
     if(kind.startsWith('character')){
       content='<div class="target-grid">'+chars.map((p,i)=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-target="${i}">${portrait(p.pid!==state.viewer)}<div><h3>${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</h3><p>${p.hp} / ${p.max} HP${p.spott?' · Taunt':''}</p></div></button>`).join('')+'</div>';
@@ -349,9 +358,15 @@ function chooseUI(kind,state){
       content='<div class="target-ability-list">'+state.stack.filter(a=>a.status===0).reverse().map(a=>`<button class="target-button ${a.owner!==state.viewer?'enemy-target':''}" data-stack="${a.index}"><div><h3>${escape(a.name)}</h3><p>${escape(a.owner_label)} · ${escape(a.target||'No character target')}${a.target_ability?' · '+escape(a.target_ability):''}</p><p>${escape(stackText(a))}</p>${previewKeywords(stackKeywords(a))}</div>${icon('bolt')}</button>`).join('')+'</div>';
       if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
     }else{
-      content=chars.map((p,i)=>`<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${p.attacks.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`).join('');
+      const eligible=kind==='copy-ability'?new Set(state.copy_targets):null;
+      content=chars.map((p,i)=>{
+        const abilities=eligible?p.attacks.filter(a=>eligible.has(a.ab_id)):p.attacks;
+        if(eligible&&!abilities.length)return '';
+        return `<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${abilities.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`;
+      }).join('');
     }
-    openModal('target',modalHeader(kind==='stack'?'Choose an ability on the stack':kind==='ability'?'Choose a character’s ability':'Choose your target','',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
+    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind==='ability'?'Choose a character’s ability':'Choose your target';
+    openModal('target',modalHeader(title,'',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
     $$('[data-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.target)];finish({pid:p.pid,kind:p.kind,index:p.index});});
     $$('[data-stack]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.stack)));
     $$('[data-ability-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.character)];finish({char:{pid:p.pid,kind:p.kind,index:p.index},ab_id:Number(b.dataset.abilityTarget)});});

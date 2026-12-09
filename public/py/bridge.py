@@ -32,9 +32,12 @@ class Client:
         self.character_asks = 0
     async def message(self, text): note(self.pid,text)
     async def win(self): return True
-    async def choose(self, kind):
+    async def choose(self, kind, copy_targets=None):
         if js is None: raise RuntimeError('No selection client')
-        result = await js.choose(self.pid,kind,json.dumps(snapshot(self.pid),ensure_ascii=False))
+        state = snapshot(self.pid)
+        if copy_targets is not None:
+            state['copy_targets'] = copy_targets
+        result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
         if result is None: raise ValueError('Selection cancelled')
         return json.loads(str(result))
     async def getcharactertarget(self):
@@ -43,11 +46,20 @@ class Client:
         result = await self.choose('character-optional' if optional else 'character')
         if result is None: return None
         return resolve_char(result)
-    async def getatktarget(self):
-        result = await self.choose('ability')
+    async def getatktarget(self, copy_owner=None):
+        if copy_owner is None:
+            result = await self.choose('ability')
+        else:
+            choices = [id(ability) for ability in copy_owner.stats.attacken
+                       if eng.can_copy_alles(copy_owner, ability)]
+            if not choices:
+                raise ValueError('Alles oder nichts requires an ability without a limited-use or Super keyword.')
+            result = await self.choose('copy-ability', choices)
         char = resolve_char(result['char'])
         ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
         if ab is None: raise ValueError('That ability is no longer available.')
+        if copy_owner is not None and (char is not copy_owner or not eng.can_copy_alles(copy_owner, ab)):
+            raise ValueError('Choose one of the casting character’s abilities without a limited-use or Super keyword.')
         if char.spieler_id != self.pid and not char.is_monster and not any(item is ab for item in game.clients[self.pid].spieler.atk_known):
             raise ValueError('That ability is not revealed.')
         known = game.clients[1 - char.spieler_id].spieler.atk_known
