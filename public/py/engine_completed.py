@@ -967,8 +967,15 @@ def heilen(lobby: Lobby, attacke: AttackeEingesetzt, mod: int):
     attacke.t_1.stats.leben += mod
 
 
+def summon_monster(lobby: Lobby, monster: Monster):
+    if not hasattr(lobby, 'named_monsters'):
+        lobby.named_monsters = [[*client.spieler.gy, *client.spieler.monster] for client in lobby.clients]
+    lobby.named_monsters[monster.spieler_id].append(monster)
+    lobby.clients[monster.spieler_id].spieler.monster.append(monster)
+
+
 def monster(lobby: Lobby, owner: Spieler | Monster, angriff: int, leben: int, spott: bool = 0):
-    lobby.clients[owner.spieler_id].spieler.monster.append(
+    summon_monster(lobby,
         Monster(stats=Stats(leben=leben, maxLeben=leben, spott=spott, atk_eingesetzt=(True, False), attacken=[
             AttackeBesitz(Attacke(name="Schaden", text=str(angriff) + " Schaden", type=0, targets=[True, 0, 0, 0]))]),
                 spieler_id=owner.spieler_id))
@@ -1194,8 +1201,12 @@ async def attacken_ausführen(lobby: Lobby):
                         case "Lebender Schild":
                             atk.t_1.stats.spott = 1
                         case "Lebenslehre":
-                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
-                                lehre(atk.t_2, atk.t_atk.attacke)
+                            recipient = atk.t_2
+                            present = recipient is not None and (not recipient.is_monster or any(
+                                monster is recipient for monster in lobby.clients[recipient.spieler_id].spieler.monster
+                            ))
+                            if present and atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
+                                lehre(recipient, atk.t_atk.attacke)
                                 known = lobby.clients[1 - atk.owner.spieler_id].spieler.atk_known
                                 if not any(item is atk.t_atk for item in known):
                                     known.append(atk.t_atk)
@@ -1412,7 +1423,7 @@ def completed_summon_twins(lobby, atk):
         for ab in twin.stats.attacken:
             ab.n_used, ab.last_used = 0, -100
             ab.watch_lock_stamp = None
-        lobby.clients[atk.owner.spieler_id].spieler.monster.append(twin)
+        summon_monster(lobby, twin)
 
 async def completed_split_strike(lobby, atk):
     target = other_spott(lobby, atk.t_1)

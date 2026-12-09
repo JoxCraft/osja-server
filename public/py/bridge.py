@@ -206,17 +206,30 @@ def ability(owner,ab,own=False):
         result['extra_info'] = ab.attacke.extra_info
     return result
 
+def monster_name(monster):
+    # Keep display names through deaths, revival, and host reconnects.
+    if not hasattr(game, 'named_monsters'):
+        game.named_monsters = [[], []]
+    monsters = game.named_monsters[monster.spieler_id]
+    for number, named in enumerate(monsters, 1):
+        if named is monster:
+            return f'Monster {number}'
+    monsters.append(monster)
+    return f'Monster {len(monsters)}'
+
 def member(char,pid,index=None,viewer=0):
     st=char.stats
     own=pid==viewer
     known=game.clients[viewer].spieler.atk_known
     shown=st.attacken if own or char.is_monster else [a for a in st.attacken if any(item is a for item in known)]
+    secrets = [dict(name=name, description=description)
+               for s in st.geheimnisse for name, description in [effect_copy(s.attacke)]] if own else []
     return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
         visual_id=id(char) if char.is_monster else None,
-        name=('Monster '+str(index+1)) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
+        name=monster_name(char) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
-        secret_count=len(st.geheimnisse),secrets=[effect_copy(s.attacke)[1] for s in st.geheimnisse] if own else [],
+        secret_count=len(st.geheimnisse),secrets=secrets,
         attacks=[ability(char,a,own) for a in shown],attack_count=len(st.attacken),
         used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,
         graveyard=len(char.gy) if not char.is_monster else 0)
@@ -225,15 +238,15 @@ def label(char):
     if char is None: return ''
     if not char.is_monster: return char.name
     owner=game.clients[char.spieler_id].spieler
-    for i,mon in enumerate(owner.monster):
-        if mon is char: return owner.name+' · Monster '+str(i+1)
-    return owner.name+' · Monster'
+    return owner.name+' · '+monster_name(char)
 
 def snapshot(viewer=0):
     if game is None: return None
     players=[]
     for pid,cl in enumerate(game.clients):
         p=member(cl.spieler,pid,viewer=viewer)
+        for monster in cl.spieler.gy:
+            monster_name(monster)
         p['monsters']=[member(m,pid,i,viewer) for i,m in enumerate(cl.spieler.monster)]
         p['flags']=dict(start=bool(cl.spieler.stop_start),end=bool(cl.spieler.stop_end),react=bool(cl.spieler.stop_react))
         players.append(p)
@@ -245,7 +258,7 @@ def snapshot(viewer=0):
         own_picks=picks.get(viewer,{}),bid_ready=[p in payments for p in (0,1)],
         rematches=list(rematches),events=len(game.events),
         stack=[dict(index=i,name=name,text=text,owner=a.owner.spieler_id,
-                    owner_label=label(a.owner),target=label(a.t_1),
+                    owner_label=label(a.owner),target=label(a.t_1),second_target=label(a.t_2),
                      target_ability=a.t_atk.attacke.name if a.t_atk is not None else None,
                      status=a.ausgeführt,type=a.attacke.type,
                     source_id=id(a.owner) if a.owner.is_monster else None,

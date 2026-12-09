@@ -121,6 +121,26 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_lebenslehre_teaches_only_if_recipient_survives_the_response(self):
+        for killed_in_response in (True, False):
+            with self.subTest(killed_in_response=killed_in_response):
+                g, mage, enemy = game(ext)
+                ext.monster(g, mage, 0, 50)
+                recipient = mage.monster[0]
+                chosen = ext.AttackeBesitz(ext.Geschenk_des_Lebens)
+                mage.stats.attacken = [chosen]
+                lesson = ext.AttackeEingesetzt(ext.Lebenslehre, mage, t_1=mage, t_atk=chosen, t_2=recipient)
+                g.stack.attacken.append(lesson)
+                if killed_in_response:
+                    g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schwertschlag, enemy, t_1=recipient))
+                await ext.attacken_ausführen(g)
+                if not killed_in_response:
+                    await ext.zerstöre_monster(g, recipient)
+                ext.resurrect(g, mage)
+                self.assertIs(mage.monster[0], recipient)
+                self.assertEqual(any(a.attacke is ext.Geschenk_des_Lebens for a in recipient.stats.attacken),
+                                 not killed_in_response)
+
     async def test_monster_lebenslehre_only_copies_its_own_eligible_abilities(self):
         for source in ('mage', 'other_monster', 'limited', 'self'):
             with self.subTest(source=source):
@@ -437,13 +457,64 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         await self.make_ready()
         owner=bridge.game.clients[0].spieler
         await eng.add_secret_to_secrets(bridge.game,owner,eng.all_geheimnisse[0])
+        eng.monster(bridge.game,owner,50,50)
+        await eng.add_secret_to_secrets(bridge.game,owner.monster[0],eng.all_geheimnisse[6])
         await bridge.game.clients[0].client.message('Attacke nicht einsetzbar – kein Priority')
         own,opponent=bridge.snapshot(0),bridge.snapshot(1)
         self.assertTrue(any(line.startswith('New secret 1 · Deal 100 damage') for line in own['log']))
         self.assertIn('Wait for your priority.',own['log'])
         self.assertEqual(len(own['players'][0]['secrets']),1)
+        self.assertEqual(own['players'][0]['secrets'][0]['name'],'Secret 1')
+        self.assertEqual(own['players'][0]['monsters'][0]['secrets'][0]['name'],'Secret 7')
         self.assertEqual(opponent['players'][0]['secrets'],[])
+        self.assertEqual(opponent['players'][0]['monsters'][0]['secrets'],[])
         self.assertFalse(any(line.startswith('New secret') for line in opponent['log']))
+
+    async def test_stack_monster_names_survive_death_checkpoint_and_revival(self):
+        await self.make_ready()
+        owner, opponent = [c.spieler for c in bridge.game.clients]
+        for _ in range(3):
+            eng.monster(bridge.game, owner, 50, 50)
+        first, second, third = owner.monster
+        eng.monster(bridge.game, opponent, 50, 50)
+        view = bridge.snapshot(1)
+        self.assertEqual([m['name'] for m in view['players'][0]['monsters']],
+                         ['Monster 1', 'Monster 2', 'Monster 3'])
+        self.assertEqual(view['players'][1]['monsters'][0]['name'], 'Monster 1')
+        lesson = eng.AttackeEingesetzt(eng.Lebenslehre, owner, t_1=owner, t_atk=owner.stats.attacken[0], t_2=second)
+        strike = eng.AttackeEingesetzt(eng.Schwertschlag, opponent, t_1=third)
+        bridge.game.stack.attacken.extend([lesson, strike])
+        for monster in (first, second, third):
+            await eng.zerstöre_monster(bridge.game, monster)
+        bridge.restore(json.loads(json.dumps(bridge.checkpoint())))
+        owner = bridge.game.clients[0].spieler
+        eng.monster(bridge.game, owner, 50, 50)
+        for viewer in (0,1):
+            view = bridge.snapshot(viewer)
+            self.assertEqual(view['players'][0]['monsters'][0]['name'], 'Monster 4')
+            self.assertEqual(view['stack'][-2]['second_target'], 'Alpha · Monster 2')
+            self.assertEqual(view['stack'][-1]['target'], 'Alpha · Monster 3')
+        eng.resurrect(bridge.game, owner)
+        revived = owner.monster[-1]
+        originally_numbered = bridge.game.named_monsters[0]
+        original_number = next(i for i, monster in enumerate(originally_numbered, 1) if monster is revived)
+        self.assertIn(original_number, (1, 2, 3))
+        self.assertEqual(bridge.snapshot(0)['players'][0]['monsters'][-1]['name'], f'Monster {original_number}')
+
+    async def test_completed_numbers_summons_between_snapshots(self):
+        with patch.object(bridge, 'eng', ext):
+            await bridge.start(['Alpha', 'Beta'], 'completed')
+            await self.make_ready()
+            mage = bridge.game.clients[0].spieler
+            for _ in range(3):
+                ext.monster(bridge.game, mage, 50, 50)
+            for monster in list(reversed(mage.monster)):
+                await ext.zerstöre_monster(bridge.game, monster)
+            ext.monster(bridge.game, mage, 50, 50)
+            view = bridge.snapshot(0)
+            self.assertEqual(view['players'][0]['monsters'][0]['name'], 'Monster 4')
+            self.assertEqual([bridge.label(m) for m in mage.gy],
+                             ['Alpha · Monster 3', 'Alpha · Monster 2', 'Alpha · Monster 1'])
 
     async def test_target_visibility_in_both_snapshots(self):
         await self.make_ready()
