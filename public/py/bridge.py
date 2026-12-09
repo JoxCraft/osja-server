@@ -87,6 +87,7 @@ def member(char,pid,index=None,viewer=0):
     known=game.clients[viewer].spieler.atk_known
     shown=st.attacken if own or game.phase==3 or char.is_monster else [a for a in st.attacken if a in known]
     return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
+        visual_id=id(char) if char.is_monster else None,
         name=('Monster '+str(index+1)) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
@@ -119,7 +120,8 @@ def snapshot(viewer=0):
         own_picks=picks.get(viewer,{}),bid_ready=[p in payments for p in (0,1)],
         rematches=list(rematches),events=len(game.events),
         stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
-                    owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type)
+                    owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type,
+                    source_id=id(a.owner) if a.owner.is_monster else None)
                for i,a in enumerate(game.stack.attacken)])
 
 async def start(names, selected_mode='completed', is_practice=False):

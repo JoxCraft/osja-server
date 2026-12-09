@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101613">
+  <meta name="theme-color" content="#161822">
   <meta name="description" content="OSJA multiplayer duel game">
   <title>OSJA</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -16,7 +16,7 @@
     <div class="rail-nav">
       <button class="rail-item active" data-nav="arena" title="Arena" aria-label="Arena"><span data-icon="swords"></span><span>Arena</span></button>
       <button class="rail-item" data-nav="abilities" title="Abilities" aria-label="Abilities"><span data-icon="cards"></span><span>Abilities</span></button>
-      <button class="rail-item" data-nav="rules" title="Beginner guide" aria-label="How to play"><span data-icon="book"></span><span>Guide</span></button>
+      <button class="rail-item" data-nav="comps" title="Compositions" aria-label="Compositions"><span data-icon="cards"></span><span>Comps</span></button><button class="rail-item" data-nav="rules" title="Beginner guide" aria-label="How to play"><span data-icon="book"></span><span>Guide</span></button>
     </div>
     
     
@@ -28,11 +28,11 @@
     </header>
     <main id="main">
       <section id="arena-view" class="view">
-        <div class="page-heading"><div><h1>Arena</h1></div><div class="heading-actions"><button class="button primary" id="online-button"><span data-icon="users"></span>Find battle</button></div></div>
+        <div class="arena-nav"><button class="button secondary" id="online-button">Lobby</button></div>
         <div class="workspace">
           <div class="battle-column">
             <section class="arena-panel" aria-label="Battle arena">
-              <div class="arena-top"><div class="arena-label"><span class="live-spark"></span><span id="arena-mode">ARENA</span></div><button id="room-code" class="code-button hidden" title="Copy invite link"></button><div id="turn-label" class="turn-label">TURN 01</div></div>
+              <div class="arena-top"><div class="arena-label"><span id="arena-mode"></span></div><button id="room-code" class="code-button hidden" title="Copy invite link"></button><div id="turn-label" class="turn-label"></div></div><div class="battle-background" aria-hidden="true"><div class="distant-moon"></div><div class="mountains far"></div><div class="mountains near"></div><div class="ground"></div></div><div id="fx-layer" aria-hidden="true"></div>
               
               <div id="enemy-hero" class="hero enemy"></div>
               <div id="enemy-monsters" class="monster-lane enemy-lane"></div>
@@ -43,19 +43,21 @@
             </section>
             <div class="phase-strip" aria-label="Turn timing"><span class="phase-strip-label">TIMING</span><div id="phase-steps"></div><span id="reaction-indicator" class="reaction-indicator hidden">REACTION</span></div>
             <section class="hand-section" aria-labelledby="hand-title"><div class="section-heading"><h2 id="hand-title">Your abilities <span id="hand-count">4</span></h2><span id="hand-help"></span><button id="change-character" class="text-button hidden">Select character</button></div><div class="hand-grid" id="hand"></div></section>
-            <div class="action-footer"><span id="action-hint"><span data-icon="info"></span>Timing is everything. You can react to an opponent’s move.</span><button class="button primary pass-button" id="pass-button" disabled><span data-icon="pass"></span>Pass priority<span class="keyboard-key">Space</span></button></div>
+            <div class="action-footer"><span id="action-hint"></span><button class="button primary pass-button" id="pass-button" disabled><span data-icon="pass"></span>Pass priority<span class="keyboard-key">Space</span></button></div>
           </div>
           <aside class="match-sidebar">
-            <section class="stack-panel"><div class="side-heading"><h2>The stack</h2><span id="stack-count" class="count-badge">0</span></div><div id="stack-list"></div></section>
-            <section class="log-panel"><div class="side-heading"><h2>Battle log</h2><span class="log-label">LIVE</span></div><div id="battle-log" role="log" aria-live="polite"></div></section>
-            <section class="windows-panel"><div class="side-heading"><h2>Reaction windows</h2><span data-icon="bolt"></span></div><label class="switch-row"><span>Turn start</span><input type="checkbox" id="flag-start"><span class="switch"></span></label><label class="switch-row"><span>Turn end</span><input type="checkbox" id="flag-end"><span class="switch"></span></label><label class="switch-row"><span>Opponent’s ability</span><input type="checkbox" id="flag-react" checked><span class="switch"></span></label></section>
-            <button class="text-button sidebar-help" id="quick-rules"><span data-icon="book"></span>Beginner guide</button>
+            <details id="stack-drawer" class="battle-drawer stack-drawer"><summary><span>Stack</span><span id="stack-count" class="count-badge">0</span><span id="stack-preview"></span></summary><div class="drawer-panel"><div id="stack-list"></div></div></details>
+            <details id="match-drawer" class="battle-drawer match-drawer"><summary>Match</summary><div class="drawer-panel">
+             <section class="windows-panel"><h2>Reaction windows</h2><label class="switch-row"><span>Turn start</span><input type="checkbox" id="flag-start"><span class="switch"></span></label><label class="switch-row"><span>Turn end</span><input type="checkbox" id="flag-end"><span class="switch"></span></label><label class="switch-row"><span>Opponent’s ability</span><input type="checkbox" id="flag-react" checked><span class="switch"></span></label></section>
+             <details class="log-drawer"><summary>Battle log</summary><div id="battle-log" role="log" aria-live="polite"></div></details>
+             <div class="match-actions"><button class="text-button" id="draw-button">Offer draw</button><button class="text-button" id="resign-button">Concede</button><button class="text-button" id="quick-rules">Guide</button></div>
+            </div></details>
           </aside>
         </div>
-        <footer class="page-footer"><div><button class="text-button" id="draw-button">Offer draw</button><span>·</span><button class="text-button" id="resign-button">Concede</button></div></footer>
+        
       </section>
       <section id="abilities-view" class="view hidden"><div class="page-heading"><div><h1>Abilities</h1></div><span class="library-count" id="library-count"></span></div><div class="library-toolbar"><label class="search-field"><span data-icon="search"></span><input id="library-search" placeholder="Search abilities or keywords…" aria-label="Search abilities"></label><div class="filter-tabs" id="library-filters"><button data-filter="all" class="active">All</button><button data-filter="0">Abilities</button><button data-filter="1">Skirmishes</button><button data-filter="Passiv">Passive</button><button data-filter="Schnell">Fast</button></div></div><div class="library-grid" id="ability-library"></div></section>
-      <section id="rules-view" class="view hidden"></section>
+      <section id="rules-view" class="view hidden"></section><section id="comps-view" class="view hidden"></section>
     </main>
   </div>
   <dialog id="modal"><div id="modal-content"></div></dialog>
