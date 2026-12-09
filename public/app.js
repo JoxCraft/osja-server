@@ -161,7 +161,6 @@ function selectCharacter(pid,kind='player',index){
  else S.selectedChar={pid,kind:'player'};
  hidePreview();renderHand(S.state);
  $('#hand').scrollLeft=0;
- $('#hand-title').scrollIntoView({block:'nearest'});
 }
 function hiddenCount(character){return Math.max(0,(character.attack_count??character.attacks.length)-character.attacks.length);}
 function lockedCard(){return '<div class="locked-card" role="img" aria-label="Unknown ability">'+lockIcon+'<span>Unknown</span></div>';}
@@ -182,6 +181,14 @@ function renderHand(state){
    const selected=monster&&Number(token.dataset.pid)===character.pid&&Number(token.dataset.monster)===S.selectedChar.index;
    token.classList.toggle('selected',selected);token.setAttribute('aria-pressed',String(selected));token.setAttribute('aria-label','View '+p.name+'’s monster '+(Number(token.dataset.monster)+1)+' abilities');
   }
+ }
+}
+function updateStackDrawer(pending,previously,stack,match){
+ if(pending===0&&stack.dataset.autoOpened==='true'){
+  stack.open=false;delete stack.dataset.autoOpened;
+ }
+ if(pending>previously&&!stack.open){
+  match.open=false;stack.dataset.autoOpened='true';stack.open=true;
  }
 }
 function renderState(state){
@@ -223,7 +230,7 @@ function renderState(state){
   $('#pass-button').disabled=S.busy||!ready||!mine||(S.isOnline&&!S.onlinePeer);
   $('#pass-button').innerHTML=icon('pass')+(state.reaction?'Resolve stack':'Pass priority')+'<span class="keyboard-key">Space</span>';
   for(const f of ['start','end','react'])$('#flag-'+f).checked=!!me.flags[f];
-  const pending=state.stack.filter(a=>a.status===0);$('#stack-count').textContent=pending.length;const previously=old?.stack.filter(a=>a.status===0).length||0;if(pending.length>previously){$('#match-drawer').open=false;$('#stack-drawer').open=true;}$('#stack-drawer').classList.toggle('pending',pending.length>0);fitDrawers();
+  const pending=state.stack.filter(a=>a.status===0);$('#stack-count').textContent=pending.length;const previously=old?.stack.filter(a=>a.status===0).length||0;updateStackDrawer(pending.length,previously,$('#stack-drawer'),$('#match-drawer'));$('#stack-drawer').classList.toggle('pending',pending.length>0);fitDrawers();
   const latest=state.stack.at(-1);$('#stack-preview').textContent=latest?latest.name:'';
   const expanded=new Set([...$('#stack-list').querySelectorAll('details[open]')].map(d=>d.dataset.stackDetail));
   $('#stack-list').innerHTML=state.stack.length?state.stack.slice(-30).reverse().map(a=>'<details class="stack-item '+(a.owner!==state.viewer?'enemy-item':'')+'" data-stack-detail="'+a.index+'" '+(expanded.has(String(a.index))?'open':'')+'><summary><span class="stack-status">'+(a.status===0?'Pending':a.status===2?'Countered':'Resolved')+'</span><strong>'+escape(a.name.replace(' (WIP)',''))+'</strong><span>'+escape(a.owner_label)+(a.target?' → '+escape(a.target):'')+(a.target_ability?' · '+escape(a.target_ability):'')+'</span></summary><p>'+escape(stackText(a))+'</p>'+previewKeywords(stackKeywords(a))+'</details>').join(''):'<p class="empty-stack">Empty</p>';
@@ -396,10 +403,20 @@ function fitDrawers(){
   panel.style.setProperty('--drawer-room',Math.floor(room)+'px');
  }
 }
+function closeBattleDrawers(){
+ for(const id of ['stack-drawer','match-drawer']){
+  const drawer=$('#'+id);drawer.open=false;delete drawer.dataset.autoOpened;
+ }
+}
 for(const id of ['stack-drawer','match-drawer']){
  const drawer=$('#'+id),other=$('#'+(id==='stack-drawer'?'match-drawer':'stack-drawer'));
- drawer.addEventListener('toggle',()=>{if(drawer.open){other.open=false;fitDrawers();}});
+ drawer.querySelector('summary').addEventListener('click',()=>{delete drawer.dataset.autoOpened;});
+ drawer.addEventListener('toggle',()=>{if(drawer.open){other.open=false;delete other.dataset.autoOpened;fitDrawers();}else delete drawer.dataset.autoOpened;});
 }
+document.addEventListener('pointerdown',e=>{
+ if(!S.state||!e.target.closest?.('.arena-panel'))return;
+ closeBattleDrawers();
+},{capture:true});
 window.addEventListener('resize',()=>{fitDrawers();if(previewCard)positionPreview();});
 window.addEventListener('scroll',()=>{fitDrawers();if(previewCard)positionPreview();},{capture:true,passive:true});
 const fxTimers=new WeakMap();
@@ -685,11 +702,19 @@ document.addEventListener('click',e=>{
     else if(context==='library')showDetail(S.catalog.find(a=>a.key===c.dataset.key));
     else if(S.state){const owner=resolveSelection(S.state),a=owner?.attacks.find(a=>a.ab_id===Number(c.dataset.ab));if(context==='hand'&&owner.pid===S.state.viewer&&a?.available&&!S.busy&&(!S.isOnline||S.onlinePeer)){const {pid,kind,index}=S.selectedChar;perform('play',{char:{pid,kind,index},ab_id:a.ab_id});}else showDetail(a);}
   }
-  const monster=e.target.closest('[data-monster]');if(monster&&S.state)selectCharacter(Number(monster.dataset.pid),'monster',Number(monster.dataset.monster));
 });
-for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){
- $('#'+id).onclick=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};
+function characterHit(target,viewer){
+ const monster=target.closest?.('[data-monster][data-pid]');
+ if(monster)return {pid:Number(monster.dataset.pid),kind:'monster',index:Number(monster.dataset.monster)};
+ const hero=target.closest?.('#friend-hero,#enemy-hero');
+ if(hero)return {pid:hero.id==='friend-hero'?viewer:1-viewer,kind:'player'};
+ return null;
 }
+$('.arena-panel').addEventListener('click',e=>{
+ if(!S.state)return;
+ const hit=characterHit(e.target,S.state.viewer);
+ if(hit){closeBattleDrawers();selectCharacter(hit.pid,hit.kind,hit.index);}
+});
 $('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
 $('#settings-button').onclick=openSettings;$('#profile-button').onclick=openSettings;$('#quick-rules').onclick=()=>showView('rules');
 $('#room-code').onclick=copyInvite;
@@ -700,6 +725,6 @@ $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
 $('#resign-button').onclick=()=>{if(!S.state||S.busy)return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){hidePreview();S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();$('#stack-drawer').open=false;$('#match-drawer').open=false;$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){hidePreview();S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{await connectOnline(JSON.parse(saved),true);return;}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
 boot();

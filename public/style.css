@@ -244,3 +244,18 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .monster-lane::-webkit-scrollbar-thumb{background:#777389;border-radius:4px}
 .monster-lane .monster-token{flex-shrink:0}
 @media(max-width:700px){.monster-lane{height:calc(24% + 16px);bottom:calc(14% - 16px)!important}}
+
+/* Keep decorative layers out of the hit-test path and give each actor
+   its own non-overlapping horizontal lane, including on narrow screens. */
+.arena-top,.arena-bottom,.battle-background,.fighter-shadow,#fx-layer{pointer-events:none}
+.arena-top .code-button{pointer-events:auto}
+.hero .fighter-sprite,.hero .hero-info{pointer-events:auto;touch-action:manipulation}
+.hero .fighter-sprite svg,.hero .fighter-sprite svg *,.monster-token .monster-sprite,.monster-token .monster-stats{pointer-events:none}
+.hero .fighter-sprite{cursor:pointer}
+.friend-lane{left:33%;right:50%}
+.enemy-lane{left:50%;right:33%}
+@media(max-width:700px){
+ .hero{width:31%}
+ .friend-lane{left:35%;right:50%}
+ .enemy-lane{left:50%;right:35%}
+}
