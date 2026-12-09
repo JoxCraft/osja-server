@@ -5,7 +5,7 @@ import {builds} from './comps.js';
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nameOf=a=>a.name.replace(' (WIP)','');
+const nameOf=a=>a.name.replace(' (WIP)','').replace(/^Zauberkunsts?tück - Teil /,'Zauberkunststück - Part ');
 const S={state:null,catalog:[],view:'arena',busy:false,engineReady:false,isOnline:false,isHost:false,session:null,guest:null,hostId:null,onlinePeer:false,gameStarted:false,selectedChar:{pid:0,kind:'player'},mode:'completed',name:localStorage.getItem('osja-name')||'You',libraryFilter:'all',librarySearch:'',sound:localStorage.getItem('osja-sound')==='on',picks:new Set(),skirmishes:new Set(),modalType:null};
 let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,privateChannel=null,hostQueue=Promise.resolve(),botRunning=false,choiceCounter=0,toastTimer,autoScreen=null,guestWaitTimer;
 const pendingRPC=new Map(),seenRPC=new Map();
@@ -78,6 +78,7 @@ const descriptions={
  'Wieder normal':'Destroy a passive ability on a character.'
 };
 function description(a){
+  if(/^Zauberkunststück - Part [123]\/3$/.test(nameOf(a)))return a.secret_preview?`Gain Secret ${a.secret_preview.number}: ${a.secret_preview.description}`:'Gain one of Secrets 1–7. Its current effect is known to the owner.';
   if(a.name==='Heilung'&&a.type===1)return 'Restore up to 80 health to a character.';
   if(a.name==='Schwertschlag'&&a.type===1)return 'Deal 80 damage to a character.';
   if(a.name==='Gedankenkontrolle'&&a.type===1)return 'A chosen character deals 60 damage to itself.';
