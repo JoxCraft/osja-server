@@ -161,3 +161,21 @@ dialog[data-kind="target"]{max-height:calc(100dvh - 24px);overflow:hidden}dialog
 @keyframes vesperFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @keyframes vesperBlades{0%,100%{transform:none;opacity:1}50%{transform:translate(12px,12px) rotate(13deg);opacity:.7}}
 @media(prefers-reduced-motion:reduce){.favorite-build,.favorite-build svg{transition:none}.vesper-blades{animation:none}}
+
+.turn-label{min-width:0;overflow-wrap:anywhere;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+.turn-label.your-turn{color:#f1d7a1}
+.arena-top .code-button{flex:none}
+button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
+.enemy button.fighter-sprite:hover{filter:drop-shadow(0 0 5px #ffb1a675)}
+.friend button.fighter-sprite:hover{filter:drop-shadow(0 0 5px #e8c98d75)}
+.monster-lane{width:auto;max-width:none}
+.monster-lane:empty{pointer-events:none}
+.friend-lane{left:31%;right:50%}
+.enemy-lane{left:50%;right:31%}
+#change-character{border:1px solid #625746;padding:5px 8px;min-height:28px}
+#change-character:hover{background:#342e34;color:#f5dcaa}
+.ability-lock{display:inline-flex;align-items:center;gap:3px;padding:1px 5px;color:#f0d4a0;border:1px solid #7c6a51;background:#302a30;font-variant-numeric:tabular-nums}
+.ability-lock svg{width:14px;height:14px}
+.hand-grid .ability-card.unavailable:has(.ability-lock){opacity:1}
+.hand-grid .ability-card.unavailable:has(.ability-lock) :is(.card-art,.card-content){opacity:.57}
+.lock-copy,#attack-preview .lock-copy{color:#f0d4a0}

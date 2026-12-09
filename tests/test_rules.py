@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def load(name,path):
@@ -254,6 +255,66 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),2)
         bridge.eng.verraten(bridge.game,observer)
         self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),4)
+
+    async def test_postgame_keeps_unrevealed_abilities_private(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        observer=bridge.game.clients[1].spieler
+        observer.atk_known.append(owner.stats.attacken[0])
+        before=bridge.snapshot(1)['players'][0]
+        await bridge.dispatch(0,'resign')
+        after=bridge.snapshot(1)['players'][0]
+        self.assertEqual([a['name'] for a in after['attacks']],['Schwertschlag','Metallschild'])
+        self.assertEqual(after['attacks'],[{**a,'available':False} for a in before['attacks']])
+        self.assertEqual(after['attack_count'],4)
+        self.assertEqual(len(bridge.snapshot(0)['players'][0]['attacks']),4)
+
+    async def test_watchful_eye_marks_lock_in_both_snapshots(self):
+        with patch.object(bridge,'eng',ext):
+            await bridge.start(['Alpha','Beta'],'completed')
+            await bridge.dispatch(0,'pick',{'base':['Wachsames_Auge','Schwertschlag','Messerstich','Konter'],'flags':{}})
+            await bridge.dispatch(1,'pick',{'base':['Finale','Verrat','Heilung','Wand'],'flags':{}})
+            await bridge.dispatch(0,'bid',{'amount':5});await bridge.dispatch(1,'bid',{'amount':0})
+            watcher,target=[c.spieler for c in bridge.game.clients]
+            blocked=target.stats.attacken[0]
+
+            async def choose(kind):
+                self.assertEqual(kind,'ability')
+                return {'char':{'pid':1,'kind':'player'},'ab_id':id(blocked)}
+
+            bridge.game.clients[0].client.choose=choose
+            await bridge.dispatch(0,'play',{'ab_id':id(watcher.stats.attacken[0])})
+            for viewer in (0,1):
+                snapshot=bridge.snapshot(viewer)
+                self.assertEqual(snapshot['stack'][-1]['name'],'Wachsames Auge · Ability locked')
+                self.assertEqual(snapshot['players'][1]['attacks'][0]['watch_lock'],2)
+                self.assertEqual(snapshot['players'][1]['attacks'][1]['watch_lock'],0)
+            bridge.restore(json.loads(json.dumps(bridge.checkpoint())))
+            self.assertGreater(bridge.snapshot(1)['players'][1]['attacks'][0]['watch_lock'],0)
+            bridge.game.turntime=27
+            self.assertEqual(bridge.snapshot(1)['players'][1]['attacks'][0]['watch_lock'],0)
+
+    async def test_super_cooldown_ticks_down_on_the_owners_turns(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        counter=owner.stats.attacken[1]
+        counter.last_used=2
+        for time,turns in ((2,3),(12,2),(22,1),(32,0)):
+            bridge.game.turntime=time
+            shown=bridge.snapshot(0)['players'][0]['attacks'][1]
+            self.assertEqual((shown['watch_lock'],shown['cooldown']),(0,turns))
+
+    async def test_engine_notices_and_secrets_use_english_copy(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        await eng.add_secret_to_secrets(bridge.game,owner,eng.all_geheimnisse[0])
+        await bridge.game.clients[0].client.message('Attacke nicht einsetzbar – kein Priority')
+        own,opponent=bridge.snapshot(0),bridge.snapshot(1)
+        self.assertTrue(any(line.startswith('New secret 1 · Deal 100 damage') for line in own['log']))
+        self.assertIn('Wait for your priority.',own['log'])
+        self.assertEqual(len(own['players'][0]['secrets']),1)
+        self.assertEqual(opponent['players'][0]['secrets'],[])
+        self.assertFalse(any(line.startswith('New secret') for line in opponent['log']))
 
     async def test_target_visibility_in_both_snapshots(self):
         await self.make_ready()

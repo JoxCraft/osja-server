@@ -35,6 +35,7 @@ class AttackeBesitz:
     x_keywords: list[Keyword] = field(default_factory=list)
     n_used: int = 0
     last_used: int = -100  #Zeit des Zugebeginnes, dem das Zeitfenster gehört, in welchem die Attacke verwendet wurde
+    watch_lock_stamp: int | None = None
 
 
 @dataclass
@@ -1363,6 +1364,7 @@ async def attacken_ausführen(lobby: Lobby):
                                                 atk.t_atk.last_used = (time // 5 + 4 - (not imt)) * 5
                                             case (True, True):
                                                 atk.t_atk.last_used = (time // 5 + 5) * 5
+                                    atk.t_atk.watch_lock_stamp = atk.t_atk.last_used
                 if counter > 0:
                     counter -= 1
                 else:
@@ -1388,6 +1390,7 @@ def completed_summon_twins(lobby, atk):
         twin.stats.n_attacken = twin.stats.n_selbstschaden = 0
         for ab in twin.stats.attacken:
             ab.n_used, ab.last_used = 0, -100
+            ab.watch_lock_stamp = None
         lobby.clients[atk.owner.spieler_id].spieler.monster.append(twin)
 
 async def completed_split_strike(lobby, atk):

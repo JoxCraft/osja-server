@@ -38,6 +38,14 @@ assert "end_time = ((lobby.turntime + 1) // 5) * 5 + 3" in completed
 completed = completed.replace("end_time = ((lobby.turntime + 1) // 5) * 5 + 3", "end_time = (lobby.turntime // 5 + (lobby.turntime % 5 >= 3)) * 5 + 3", 1)
 assert "Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell" in completed
 completed = completed.replace("Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell", "Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.", 1)
+# Keep the stamp set by Wachsames Auge so the client can distinguish its lock from ordinary timing.
+ability_field = "\n\n\n@dataclass\nclass Stats:"
+assert ability_field in completed
+completed = completed.replace(ability_field, "\n    watch_lock_stamp: int | None = None" + ability_field, 1)
+watch_end = "                                                atk.t_atk.last_used = (time // 5 + 5) * 5\n                if counter > 0:"
+assert watch_end in completed
+completed = completed.replace(watch_end, watch_end.replace(
+    "\n                if counter", "\n                                    atk.t_atk.watch_lock_stamp = atk.t_atk.last_used\n                if counter"), 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 
@@ -61,6 +69,7 @@ def completed_summon_twins(lobby, atk):
         twin.stats.n_attacken = twin.stats.n_selbstschaden = 0
         for ab in twin.stats.attacken:
             ab.n_used, ab.last_used = 0, -100
+            ab.watch_lock_stamp = None
         lobby.clients[atk.owner.spieler_id].spieler.monster.append(twin)
 
 async def completed_split_strike(lobby, atk):
