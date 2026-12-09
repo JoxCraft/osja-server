@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def load(name,path):
@@ -120,12 +121,64 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_alles_oder_nichts_rejects_limited_super_and_other_characters(self):
+        for definition, enemy_target in ((ext.Finale, False), (ext.Konter, False), (ext.Hartes_Training, True)):
+            with self.subTest(ability=definition.name, enemy=enemy_target):
+                g, owner, enemy = game(ext)
+                copy = ext.AttackeBesitz(ext.Alles_oder_nichts)
+                chosen = ext.AttackeBesitz(definition)
+                target = enemy if enemy_target else owner
+                owner.stats.attacken = [copy]
+                target.stats.attacken.append(chosen)
+
+                async def choose(copy_owner):
+                    self.assertIs(copy_owner, owner)
+                    return target, chosen
+
+                g.clients[0].client.getatktarget = choose
+                with self.assertRaisesRegex(ValueError, 'limited-use or Super'):
+                    await ext.attacke_gewählt(g, owner, copy)
+                self.assertIn(chosen, target.stats.attacken)
+                self.assertEqual(copy.n_used, 0)
+                self.assertFalse(g.events)
+
+    async def test_alles_oder_nichts_resolves_two_copies_after_the_next_opposing_turn(self):
+        g, owner, enemy = game(ext)
+        owner.stop_start = True
+        copy = ext.AttackeBesitz(ext.Alles_oder_nichts)
+        chosen = ext.AttackeBesitz(ext.Schwertschlag)
+        owner.stats.attacken = [copy, chosen]
+        chosen_targets = []
+
+        async def choose(copy_owner):
+            self.assertIs(copy_owner, owner)
+            return owner, chosen
+
+        async def choose_character():
+            chosen_targets.append(enemy)
+            return enemy
+
+        g.clients[0].client.getatktarget = choose
+        g.clients[0].client.getcharactertarget = choose_character
+        await ext.attacke_gewählt(g, owner, copy)
+        self.assertNotIn(chosen, owner.stats.attacken)
+        self.assertEqual(chosen_targets, [enemy])
+        self.assertEqual([event.time for event in g.events], [10, 10])
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (6, 500))
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (7, 500))
+        await ext.passen(g)
+        self.assertEqual((g.turntime, enemy.stats.leben), (10, 340))
+        self.assertEqual(chosen_targets, [enemy])
+
     async def test_schnell_targets_revealed_before_counter_and_no_duplicate(self):
         g,a,b=game(ext); b.stop_react=True
         target=ext.AttackeBesitz(ext.Schwertschlag)
         fast=ext.AttackeBesitz(ext.Schnell_Atk)
         a.stats.attacken=[target,fast]
-        async def choose(): return a,target
+        async def choose(friendly_ability_pid=None):
+            return a,target
         g.clients[0].client.getatktarget=choose
         await ext.attacke_gewählt(g,a,fast)
         self.assertIs(g.stack.attacken[-1].t_atk,target)
@@ -295,6 +348,66 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         g.turntime=target.last_used+10
         self.assertEqual(bridge.ability(b,target)['cooldown'],0)
 
+    async def test_postgame_keeps_unrevealed_abilities_private(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        observer=bridge.game.clients[1].spieler
+        observer.atk_known.append(owner.stats.attacken[0])
+        before=bridge.snapshot(1)['players'][0]
+        await bridge.dispatch(0,'resign')
+        after=bridge.snapshot(1)['players'][0]
+        self.assertEqual([a['name'] for a in after['attacks']],['Schwertschlag','Metallschild'])
+        self.assertEqual(after['attacks'],[{**a,'available':False} for a in before['attacks']])
+        self.assertEqual(after['attack_count'],4)
+        self.assertEqual(len(bridge.snapshot(0)['players'][0]['attacks']),4)
+
+    async def test_watchful_eye_marks_lock_in_both_snapshots(self):
+        with patch.object(bridge,'eng',ext):
+            await bridge.start(['Alpha','Beta'],'completed')
+            await bridge.dispatch(0,'pick',{'base':['Wachsames_Auge','Schwertschlag','Messerstich','Konter'],'flags':{}})
+            await bridge.dispatch(1,'pick',{'base':['Finale','Verrat','Heilung','Wand'],'flags':{}})
+            await bridge.dispatch(0,'bid',{'amount':5});await bridge.dispatch(1,'bid',{'amount':0})
+            watcher,target=[c.spieler for c in bridge.game.clients]
+            blocked=target.stats.attacken[0]
+
+            async def choose(kind):
+                self.assertEqual(kind,'ability')
+                return {'char':{'pid':1,'kind':'player'},'ab_id':id(blocked)}
+
+            bridge.game.clients[0].client.choose=choose
+            await bridge.dispatch(0,'play',{'ab_id':id(watcher.stats.attacken[0])})
+            for viewer in (0,1):
+                snapshot=bridge.snapshot(viewer)
+                self.assertEqual(snapshot['stack'][-1]['name'],'Wachsames Auge · Ability locked')
+                self.assertEqual(snapshot['players'][1]['attacks'][0]['watch_lock'],2)
+                self.assertEqual(snapshot['players'][1]['attacks'][1]['watch_lock'],0)
+            bridge.restore(json.loads(json.dumps(bridge.checkpoint())))
+            self.assertGreater(bridge.snapshot(1)['players'][1]['attacks'][0]['watch_lock'],0)
+            bridge.game.turntime=27
+            self.assertEqual(bridge.snapshot(1)['players'][1]['attacks'][0]['watch_lock'],0)
+
+    async def test_super_cooldown_ticks_down_on_the_owners_turns(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        counter=owner.stats.attacken[1]
+        counter.last_used=2
+        for time,turns in ((2,3),(12,2),(22,1),(32,0)):
+            bridge.game.turntime=time
+            shown=bridge.snapshot(0)['players'][0]['attacks'][1]
+            self.assertEqual((shown['watch_lock'],shown['cooldown']),(0,turns))
+
+    async def test_engine_notices_and_secrets_use_english_copy(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        await eng.add_secret_to_secrets(bridge.game,owner,eng.all_geheimnisse[0])
+        await bridge.game.clients[0].client.message('Attacke nicht einsetzbar – kein Priority')
+        own,opponent=bridge.snapshot(0),bridge.snapshot(1)
+        self.assertTrue(any(line.startswith('New secret 1 · Deal 100 damage') for line in own['log']))
+        self.assertIn('Wait for your priority.',own['log'])
+        self.assertEqual(len(own['players'][0]['secrets']),1)
+        self.assertEqual(opponent['players'][0]['secrets'],[])
+        self.assertFalse(any(line.startswith('New secret') for line in opponent['log']))
+
     async def test_target_visibility_in_both_snapshots(self):
         await self.make_ready()
         owner=bridge.game.clients[0].spieler
@@ -310,6 +423,54 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         for viewer in (0,1):
             self.assertEqual(bridge.snapshot(viewer)['stack'][-1]['target_ability'],'Schwertschlag')
             self.assertTrue(any('targets Alpha · Schwertschlag' in msg for msg in bridge.snapshot(viewer)['log']))
+
+    async def test_fast_buffs_reject_enemy_targets_and_reveal_friendly_targets(self):
+        for module, mode in ((eng, 'original'), (ext, 'completed')):
+            for caster in (0, 1):
+                for card in ('Schnell_Atk', 'Schneller'):
+                    with self.subTest(mode=mode, caster=caster, card=card), patch.object(bridge, 'eng', module):
+                        opponent = 1 - caster
+                        await bridge.start(['Alpha', 'Beta'], mode)
+                        await bridge.dispatch(caster, 'pick', {'base': [card, 'Schwertschlag', 'Messerstich', 'Heilung']})
+                        await bridge.dispatch(opponent, 'pick', {'base': ['Metallschild', 'Konter', 'Finale', 'Wand']})
+                        await bridge.dispatch(caster, 'bid', {'amount': 5})
+                        await bridge.dispatch(opponent, 'bid', {'amount': 0})
+
+                        client = bridge.game.clients[caster].client
+                        mage = bridge.game.clients[caster].spieler
+                        enemy = bridge.game.clients[opponent].spieler
+                        buff, own_ability = mage.stats.attacken[:2]
+                        enemy_ability, counter = enemy.stats.attacken[:2]
+                        target_pid, target = opponent, enemy_ability
+
+                        async def choose_ability(kind):
+                            self.assertEqual(kind, f'ability:{caster}')
+                            return {'char': {'pid': target_pid, 'kind': 'player'}, 'ab_id': id(target)}
+
+                        client.choose = choose_ability
+                        with self.assertRaisesRegex(ValueError, 'casting side'):
+                            await bridge.dispatch(caster, 'play', {'ab_id': id(buff)})
+                        self.assertFalse(bridge.game.stack.attacken)
+
+                        target_pid, target = caster, own_ability
+                        self.assertNotIn('Schwertschlag', [a['name'] for a in bridge.snapshot(opponent)['players'][caster]['attacks']])
+                        await bridge.dispatch(caster, 'play', {'ab_id': id(buff)})
+                        view = bridge.snapshot(opponent)
+                        cast = view['stack'][-1]
+                        self.assertEqual((view['priority'], cast['status']), (opponent, 0))
+                        self.assertEqual(cast['target_ability'], 'Schwertschlag')
+                        self.assertIn('Schwertschlag', [a['name'] for a in view['players'][caster]['attacks']])
+
+                        async def choose_stack(kind):
+                            self.assertEqual(kind, 'stack')
+                            return cast['index']
+
+                        bridge.game.clients[opponent].client.choose = choose_stack
+                        await bridge.dispatch(opponent, 'play', {'ab_id': id(counter)})
+                        await bridge.dispatch(caster, 'pass')
+                        after = bridge.snapshot(opponent)
+                        self.assertEqual(after['stack'][cast['index']]['status'], 2)
+                        self.assertEqual([a['name'] for a in after['players'][caster]['attacks']].count('Schwertschlag'), 1)
 
     async def test_checkpoint_retains_identity_and_randomness(self):
         await self.make_ready();before=json.loads(json.dumps(bridge.checkpoint()))

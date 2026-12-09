@@ -28,6 +28,7 @@ function verifyComps(source,catalog,builds) {
  assert(typeof $('#import-build').onclick==='function','Import handler missing');
  assert(listeners['[data-favorite]'].length===builds.length,'Favorite handlers missing');
  const firstStar=listeners['[data-favorite]'][0],previousMarkup=$('#comps-view').innerHTML;
+ assert(/<div class="build-row">\s*<button[^>]+data-favorite="0"[^>]*>.*?<\/button>\s*<details class="build">/s.test(previousMarkup),'Favorite control is nested inside the build disclosure');
  firstStar.onclick({preventDefault(){},stopPropagation(){}});
  assert(api.isFavorite(builds[0],false),'Favorite not saved');
  assert(firstStar['aria-pressed']==='true'&&firstStar.className==='favorite-build starred','Selected visual state missing');
@@ -43,6 +44,7 @@ function verifyComps(source,catalog,builds) {
  $('#new-build').onclick();assert(calls.includes('build-edit'),'New build editor failed');
  $('#custom-build-name').value='Test custom';
  const core=catalog.filter(x=>x.type===0&&!['Immer_vorbereitet','Verführerisches_Angebot'].includes(x.key)).slice(0,4);
+ assert($('#build-editor-options').innerHTML.includes(escape(core[0].text)),'Build options omit the ability description');
  for(const x of core){const node=listeners['[data-build-key]'].find(el=>el.dataset.buildKey===x.key);assert(node,'Missing editor option');node.checked=true;node.onchange();}
  $('#save-custom-build').onclick();
  assert(api.readCustomBuilds().length===1&&api.readCustomBuilds()[0].name==='Test custom','Custom build not saved');

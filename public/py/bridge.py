@@ -18,6 +18,55 @@ mode = 'original'
 practice = False
 rematches = set()
 
+SECRET_SUMMARIES = (
+    'Deal 100 damage to a chosen character before taking ability damage.',
+    'Deal 100 damage to a chosen character if you took no ability damage during the opposing turn.',
+    'Heal a chosen character for 100 HP after taking ability damage.',
+    'Heal a chosen character for 100 HP if you took no ability damage during the opposing turn.',
+    'Summon a 50/50 monster after taking ability damage.',
+    'Summon a 50/50 monster if you took no ability damage during the opposing turn.',
+    'Prevent up to 150 modifiable damage from an opposing ability.',
+    'Gain a random secret at the start of your turn.',
+    'Prevent lethal damage from an opposing ability.',
+    'Redirect opposing ability damage to a chosen character.',
+)
+
+EVENT_COPY = {
+    'Attacke für zwei Züge nicht einsetzbar': ('Wachsames Auge · Ability locked', 'The targeted ability is temporarily locked.'),
+    'Event - erhalte Schnell': ('Fast granted', 'Schnell grants the targeted ability Fast.'),
+    'Event - entferne Schnell': ('Fast expired', 'Fast from Schnell has expired.'),
+    'Event - Effekt von "Schneller" abgelaufen': ('Schneller expired', 'Fast and No damage from Schneller have expired.'),
+    'Event - entferne Wut': ('Rage expired', 'Remove 10 temporary Rage.'),
+    'Event - Zyklus des Lebens': ('Zyklus des Lebens · Revival', 'Revive a monster from the graveyard.'),
+    'Event - Zellteilung': ('Zellteilung · Copies summoned', 'Summon two copies of the sacrificed monster.'),
+}
+
+def effect_copy(attack):
+    for number, secret in enumerate(eng.all_geheimnisse, 1):
+        if attack.name == secret.attacke.name:
+            return f'Secret {number}', SECRET_SUMMARIES[number - 1]
+    return EVENT_COPY.get(attack.name, (attack.name, attack.text))
+
+def engine_message(text):
+    if text == 'Lobby ist bereits voll':
+        return 'This room is full.'
+    if text == 'Attacke nicht einsetzbar – kein Priority':
+        return 'Wait for your priority.'
+    if text.startswith('Attacke nicht einsetzbar'):
+        return 'That ability is unavailable in this timing window.'
+    if text.startswith(('Neu: ', 'Frage nach Zielen für ', 'Teil ')):
+        for secret in eng.all_geheimnisse:
+            name, description = effect_copy(secret.attacke)
+            if text == 'Neu: ' + secret.attacke.name:
+                return f'New {name.lower()} · {description}'
+            target_prefix = 'Frage nach Zielen für ' + secret.attacke.name + ' ('
+            if text.startswith(target_prefix):
+                return f'Choosing targets for {name.lower()} ({text[len(target_prefix):]}'
+            part, sep, body = text.partition(': ')
+            if part.startswith('Teil ') and sep and body == secret.attacke.text:
+                return f'Part {part[5:]} · {name}. {description}'
+    return text
+
 def note(pid, text):
     messages[pid].append(str(text))
     messages[pid] = messages[pid][-100:]
@@ -30,11 +79,15 @@ class Client:
         self.pid = pid
         self.targeting_split = False
         self.character_asks = 0
-    async def message(self, text): note(self.pid,text)
+        self.original_friendly_ability_pid = None
+    async def message(self, text): note(self.pid, engine_message(text))
     async def win(self): return True
-    async def choose(self, kind):
+    async def choose(self, kind, copy_targets=None):
         if js is None: raise RuntimeError('No selection client')
-        result = await js.choose(self.pid,kind,json.dumps(snapshot(self.pid),ensure_ascii=False))
+        state = snapshot(self.pid)
+        if copy_targets is not None:
+            state['copy_targets'] = copy_targets
+        result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
         if result is None: raise ValueError('Selection cancelled')
         return json.loads(str(result))
     async def getcharactertarget(self):
@@ -43,11 +96,26 @@ class Client:
         result = await self.choose('character-optional' if optional else 'character')
         if result is None: return None
         return resolve_char(result)
-    async def getatktarget(self):
-        result = await self.choose('ability')
+    async def getatktarget(self, friendly_ability_pid=None, *, copy_owner=None):
+        if friendly_ability_pid is None:
+            friendly_ability_pid = self.original_friendly_ability_pid
+            self.original_friendly_ability_pid = None
+        if copy_owner is None:
+            kind = 'ability' if friendly_ability_pid is None else f'ability:{friendly_ability_pid}'
+            result = await self.choose(kind)
+        else:
+            choices = [id(ability) for ability in copy_owner.stats.attacken
+                       if eng.can_copy_alles(copy_owner, ability)]
+            if not choices:
+                raise ValueError('Alles oder nichts requires an ability without a limited-use or Super keyword.')
+            result = await self.choose('copy-ability', choices)
         char = resolve_char(result['char'])
+        if friendly_ability_pid is not None and char.spieler_id != friendly_ability_pid:
+            raise ValueError('Choose one of the casting side’s abilities.')
         ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
         if ab is None: raise ValueError('That ability is no longer available.')
+        if copy_owner is not None and (char is not copy_owner or not eng.can_copy_alles(copy_owner, ab)):
+            raise ValueError('Choose one of the casting character’s abilities without a limited-use or Super keyword.')
         if char.spieler_id != self.pid and not char.is_monster and not any(item is ab for item in game.clients[self.pid].spieler.atk_known):
             raise ValueError('That ability is not revealed.')
         known = game.clients[1 - char.spieler_id].spieler.atk_known
@@ -104,26 +172,42 @@ def cooldown_cycles(owner,ab):
             required = max(required, 2 * key.value + (not myturn) * (2 * first_slot - 1))
     return max(0, (required - last + 1) // 2)
 
+def watch_lock_turns(owner, ab, keywords):
+    if game.phase != 2 or game.starting is None:
+        return 0
+    own_turn = eng.is_my_turn(game, owner)
+    first_slot = not owner.stats.atk_eingesetzt[0]
+    elapsed = game.turntime // 5 - ab.last_used // 5
+    watch_lock = 0
+    if getattr(ab, 'watch_lock_stamp', None) == ab.last_used:
+        can_play_off_turn = eng.Schnell in keywords and eng.nicht_Schnell not in keywords
+        next_own_turn = int(not own_turn)
+        earliest = (2 if own_turn or first_slot else 0) if can_play_off_turn else 2 - next_own_turn
+        if elapsed < earliest:
+            watch_lock = max(1, (3 - elapsed - next_own_turn) // 2)
+    return watch_lock
+
 def ability(owner,ab):
-    keys=list(dict.fromkeys([k.name for k in list(ab.attacke.keywords)+list(ab.x_keywords)]))
-    limits=[k.value for k in list(ab.attacke.keywords)+list(ab.x_keywords) if k.category==0]
+    keywords=set(ab.attacke.keywords)|set(ab.x_keywords)
+    keys=list(dict.fromkeys(k.name for k in [*ab.attacke.keywords,*ab.x_keywords]))
+    limits=[k.value for k in keywords if k.category==0]
     bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
     return dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
                 targets=ab.attacke.targets,used=ab.n_used,limit=min(limits)+bonus if limits else None,
-                cooldown=cooldown_cycles(owner,ab),
+                cooldown=cooldown_cycles(owner,ab),watch_lock=watch_lock_turns(owner,ab,keywords),
                 available=available(owner,ab),extra_info=ab.attacke.extra_info)
 
 def member(char,pid,index=None,viewer=0):
     st=char.stats
     own=pid==viewer
     known=game.clients[viewer].spieler.atk_known
-    shown=st.attacken if own or game.phase==3 or char.is_monster else [a for a in st.attacken if any(item is a for item in known)]
+    shown=st.attacken if own or char.is_monster else [a for a in st.attacken if any(item is a for item in known)]
     return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
         visual_id=id(char) if char.is_monster else None,
         name=('Monster '+str(index+1)) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
-        secret_count=len(st.geheimnisse),secrets=[s.attacke.text for s in st.geheimnisse] if own else [],
+        secret_count=len(st.geheimnisse),secrets=[effect_copy(s.attacke)[1] for s in st.geheimnisse] if own else [],
         attacks=[ability(char,a) for a in shown],attack_count=len(st.attacken),
         used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,
         graveyard=len(char.gy) if not char.is_monster else 0)
@@ -151,13 +235,13 @@ def snapshot(viewer=0):
         picks_ready=[picks.get(p,{}).get('complete',False) for p in (0,1)],
         own_picks=picks.get(viewer,{}),bid_ready=[p in payments for p in (0,1)],
         rematches=list(rematches),events=len(game.events),
-        stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
+        stack=[dict(index=i,name=name,text=text,owner=a.owner.spieler_id,
                     owner_label=label(a.owner),target=label(a.t_1),
                      target_ability=a.t_atk.attacke.name if a.t_atk is not None else None,
                      status=a.ausgeführt,type=a.attacke.type,
                     source_id=id(a.owner) if a.owner.is_monster else None,
                     keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
-               for i,a in enumerate(game.stack.attacken)])
+               for i,a in enumerate(game.stack.attacken) for name,text in [effect_copy(a.attacke)]])
 
 async def start(names, selected_mode='completed', is_practice=False):
     global game,picks,payments,messages,mode,practice,rematches
@@ -226,10 +310,13 @@ async def dispatch(pid,action,data=None):
         client=game.clients[pid].client
         client.targeting_split=ab.attacke.name.startswith('Schuss und Schlag')
         client.character_asks=0
+        if mode == 'original' and ab.attacke.name in ('Schnell', 'Schneller'):
+            client.original_friendly_ability_pid = owner.spieler_id
         try:
             await eng.attacke_gewählt(game,owner,ab)
         finally:
             client.targeting_split=False
+            client.original_friendly_ability_pid = None
     elif action=='resign':
         if game.phase==3: return False
         game.winner=game.clients[1-pid].spieler.name;game.phase=3

@@ -13,16 +13,12 @@ completed = source.replace('case "Zellteilung":\n                            pas
 completed = completed.replace('case "Schuss und Schlag":\n                            pass', '''case "Schuss und Schlag" | "Schuss und Schlag (WIP)":
                             await completed_split_strike(lobby, atk)''')
 # Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.
-assert "t_2: bool = False):\n    old_prio = lobby.priority" in completed
-completed = completed.replace("t_2: bool = False):\n    old_prio = lobby.priority", "t_2: bool = False, optional_stack: bool = False):\n    old_prio = lobby.priority", 1)
-assert "    if t_stk:\n        c = await client.getstacktarget()" in completed
-completed = completed.replace("    if t_stk:\n        c = await client.getstacktarget()", "    if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):\n        c = await client.getstacktarget()", 1)
 assert "l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)" in completed
-completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\")\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
+completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\",\n                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner),\n                                                   copy_owner=owner if attacke.attacke.name == Alles_oder_nichts.name else None)\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
 assert "l_ask[0], l_ask[1], l_ask[2], l_ask[3])" in completed
-completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\")", 1)
+completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\",\n                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner))", 1)
 assert "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])" in completed
-completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\")", 1)
+completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\",\n                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),\n                                                          copy_owner=t_1 if t_atk.attacke.name == Alles_oder_nichts.name else None)", 1)
 assert "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)" in completed
 completed = completed.replace("case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)", "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)\n                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):\n                                block(lobby, atk.t_stk, 50)", 1)
 assert "    nodmg: bool = False\n\n\n@dataclass\nclass Stack:" in completed
@@ -31,13 +27,69 @@ assert "                if (not owner.is_monster) and (attacke not in lobby.clie
 completed = completed.replace("                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", "                e_atk.played_keywords = sorted(k.name for k in keys)\n                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", 1)
 assert "                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)" in completed
 completed = completed.replace("                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", "                                        e_atk.played_keywords = sorted(k.name for k in keys)\n                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", 1)
-# Reveal ability targets by identity and schedule Schnell only at a future End I.
-assert "        if a == lobby.clients[lobby.priority].spieler:\n            if b not in lobby.clients[lobby.priority - 1].spieler.atk_known:\n                lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)" in completed
-completed = completed.replace("        if a == lobby.clients[lobby.priority].spieler:\n            if b not in lobby.clients[lobby.priority - 1].spieler.atk_known:\n                lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)", "        known = lobby.clients[1 - a.spieler_id].spieler.atk_known\n        if not any(item is b for item in known):\n            known.append(b)", 1)
+# Restrict ability buffs before revealing the selected target to the other player.
+ask_start = completed.index('async def ask_targets(')
+ask_end = completed.index('\n\nasync def attacke_gewählt(', ask_start)
+completed = completed[:ask_start] + '''def ability_target_owner(ability: Attacke, owner: Spieler | Monster) -> int | None:
+    if ability.name in ("Schnell", "Schneller"):
+        return owner.spieler_id
+    return None
+
+
+def can_copy_alles(owner: Spieler | Monster, ability: AttackeBesitz) -> bool:
+    return any(item is ability for item in owner.stats.attacken) and all(
+        key.category not in (0, 1) for key in (*ability.attacke.keywords, *ability.x_keywords)
+    )
+
+
+async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
+                      t_2: bool = False, optional_stack: bool = False, friendly_ability_pid: int | None = None,
+                      copy_owner: Spieler | Monster | None = None):
+    old_prio = lobby.priority
+    lobby.priority = next(i for i, element in enumerate(lobby.clients) if element.client == client)
+    a, b, c, d = None, None, None, None
+    try:
+        if t_atk:
+            if copy_owner is not None:
+                a, b = await client.getatktarget(copy_owner=copy_owner)
+                if a is not copy_owner or not can_copy_alles(copy_owner, b):
+                    raise ValueError("Choose one of the casting character’s abilities without a limited-use or Super keyword.")
+            elif friendly_ability_pid is not None:
+                a, b = await client.getatktarget(friendly_ability_pid)
+                if a.spieler_id != friendly_ability_pid:
+                    raise ValueError("Choose one of the casting side’s abilities.")
+            else:
+                a, b = await client.getatktarget()
+            known = lobby.clients[1 - a.spieler_id].spieler.atk_known
+            if not any(item is b for item in known):
+                known.append(b)
+        elif t_1:
+            a = await client.getcharactertarget()
+        if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
+            c = await client.getstacktarget()
+        if t_2:
+            d = await client.getcharactertarget()
+        return a, b, c, d
+    finally:
+        lobby.priority = old_prio
+''' + completed[ask_end:]
+# Schedule Schnell only at a future End I.
 assert "end_time = ((lobby.turntime + 1) // 5) * 5 + 3" in completed
 completed = completed.replace("end_time = ((lobby.turntime + 1) // 5) * 5 + 3", "end_time = (lobby.turntime // 5 + (lobby.turntime % 5 >= 3)) * 5 + 3", 1)
 assert "Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell" in completed
 completed = completed.replace("Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell", "Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.", 1)
+# Keep the stamp set by Wachsames Auge so the client can distinguish its lock from ordinary timing.
+ability_field = "\n\n\n@dataclass\nclass Stats:"
+assert ability_field in completed
+completed = completed.replace(ability_field, "\n    watch_lock_stamp: int | None = None" + ability_field, 1)
+watch_end = "                                                atk.t_atk.last_used = (time // 5 + 5) * 5\n                if counter > 0:"
+assert watch_end in completed
+completed = completed.replace(watch_end, watch_end.replace(
+    "\n                if counter", "\n                                    atk.t_atk.watch_lock_stamp = atk.t_atk.last_used\n                if counter"), 1)
+resolve_copy = 'case "Alles oder nichts":\n                            if atk.t_1 == atk.owner:'
+assert resolve_copy in completed
+completed = completed.replace(resolve_copy, '''case "Alles oder nichts":
+                            if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):''', 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 
@@ -61,6 +113,7 @@ def completed_summon_twins(lobby, atk):
         twin.stats.n_attacken = twin.stats.n_selbstschaden = 0
         for ab in twin.stats.attacken:
             ab.n_used, ab.last_used = 0, -100
+            ab.watch_lock_stamp = None
         lobby.clients[atk.owner.spieler_id].spieler.monster.append(twin)
 
 async def completed_split_strike(lobby, atk):

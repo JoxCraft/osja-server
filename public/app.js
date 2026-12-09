@@ -11,7 +11,7 @@ let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,pr
 const pendingRPC=new Map(),seenRPC=new Map();
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
- 'Alles oder nichts':'Remove one of your abilities. Resolve it twice at the end of the next opposing turn.',
+ 'Alles oder nichts':'Remove one of the casting character’s abilities without a limited-use or Super keyword. Choose its targets when this resolves. It resolves twice after the next opposing turn’s End II, before the following Start I.',
  'Alles wird gut!':'Bring two random monsters back from your graveyard.',
  'Bitte extra!':'Counter an Extra ability on the stack.',
  'Feuerkobold':'Summon a 0 / 50 monster. Deal 50 damage.',
@@ -86,13 +86,14 @@ function description(a){
   return descriptions[nameOf(a)]||a.text;
 }
 function keyword(k){return `<span class="keyword ${k==='Schnell'?'fast':k==='Passiv'?'passive':/malig|Super/.test(k)?'limit':k==='Extra'?'extra':''}" title="${escape(k)}">${escape(labels[k]||k)}</span>`;}
+const lockIcon='<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="13" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 13V9a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 19v4" stroke="currentColor" stroke-width="2"/></svg>';
 function abilityCounters(a,context){
  const live=context==='hand'||context==='inspect';
  const limited=live&&Number.isFinite(a.limit),remaining=limited?Math.max(0,a.limit-(a.used||0)):null;
- const cooldown=live&&remaining!==0?Math.max(0,Number(a.cooldown)||0):0;
+ const cooldown=live&&remaining!==0?Math.max(0,Number(a.cooldown)||0,Number(a.watch_lock)||0):0;
  const parts=[],status=[];
  if(limited){const label=remaining+' of '+a.limit+' uses remaining';parts.push('<span class="use-counter '+(remaining===0?'uses-exhausted':'')+'" title="'+label+'">'+remaining+'/'+a.limit+'</span>');status.push(label);}
- if(cooldown>0){const label='Reuse lock: '+cooldown+' cycle'+(cooldown===1?'':'s')+' remaining at current slot';parts.push('<span class="cooldown-counter" title="'+label+'"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"/></svg><span>'+cooldown+'</span></span>');status.push(label);}
+ if(cooldown>0){const source=a.watch_lock>0?'Wachsames Auge':(a.keywords||[]).some(k=>k.startsWith('Super'))?'Super cooldown':'Reuse lock';const label=source+' · '+cooldown+' cycle'+(cooldown===1?'':'s')+' remaining at current slot';parts.push('<span class="cooldown-counter" title="'+label+'"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"/></svg><span>'+cooldown+'</span></span>');status.push(label);}
  return {html:parts.length?'<span class="card-counters">'+parts.join('')+'</span>':'',status:status.join(' · ')};
 }
 function card(a,context='hand',i=0){
@@ -118,7 +119,18 @@ function heroInfo(p,mine){
  const effects=[];if(p.rage)effects.push('+'+p.rage+' Rage');if(p.spott)effects.push('Taunt');if(p.shields)effects.push(p.shields+' shield');if(p.secret_count)effects.push(p.secret_count+' secret'+(p.secret_count===1?'':'s'));
  return '<div class="hero-name">'+escape(p.name)+(mine?'<span class="you-tag">YOU</span>':'')+'</div><div class="hp-row">'+Math.max(0,p.hp)+' <small>/ '+p.max+' HP</small></div><div class="hp-track"><div class="hp-fill" style="width:'+Math.max(0,Math.min(100,p.hp/p.max*100))+'%"></div></div><div class="hero-status">'+effects.map(escape).join(' · ')+'</div>';
 }
-function updateHero(p,mine){const el=$(mine?'#friend-hero':'#enemy-hero'),id=mine?myMage():validMage(S.peerMage);if(el.dataset.mage!==id||!el.querySelector('.fighter-sprite')){el.dataset.mage=id;el.innerHTML='<div class="hero-info"></div><div class="fighter-sprite">'+fighter(id,!mine)+'</div><span class="fighter-shadow"></span>';}const info=heroInfo(p,mine);if(el.dataset.info!==info||!el.querySelector('.hero-info').innerHTML){el.querySelector('.hero-info').innerHTML=info;el.dataset.info=info;}}
+function updateHero(p,mine){
+ const el=$(mine?'#friend-hero':'#enemy-hero'),id=mine?myMage():validMage(S.peerMage);
+ if(el.dataset.mage!==id||!el.querySelector('button.fighter-sprite')){
+  el.dataset.mage=id;
+  el.innerHTML='<div class="hero-info"></div><button type="button" class="fighter-sprite">'+fighter(id,!mine)+'</button><span class="fighter-shadow"></span>';
+ }
+ const info=heroInfo(p,mine);
+ if(el.dataset.info!==info||!el.querySelector('.hero-info').innerHTML){
+  el.querySelector('.hero-info').innerHTML=info;
+  el.dataset.info=info;
+ }
+}
 const creatureTypes=new Map();
 function updateMonsters(side,p){const lane=$('#'+side+'-monsters'),existing=new Map([...lane.children].map(e=>[e.dataset.visual,e]));const present=new Set();for(const [j,m] of p.monsters.entries()){const id=String(m.visual_id??p.pid+'-'+j);present.add(id);let el=existing.get(id);const kind=creatureTypes.get(id)||creatureKind(m);creatureTypes.set(id,kind);if(!el){el=document.createElement('button');el.className='monster-token';el.dataset.visual=id;el.innerHTML='<span class="monster-sprite">'+monsterArt(kind)+'</span><span class="monster-stats"></span>';lane.append(el);if(S.state?.phase===2)el.classList.add('summoning');}el.dataset.monster=j;el.dataset.pid=p.pid;el.classList.toggle('selected',S.selectedChar.kind==='monster'&&S.selectedChar.pid===p.pid&&S.selectedChar.index===j);el.title=m.name+' · '+m.hp+' HP'+(m.spott?' · Taunt':'');el.querySelector('.monster-stats').textContent=m.hp+' HP'+(m.spott?' · Taunt':'');}
  for(const [id,el] of existing)if(!present.has(id)&&!el.classList.contains('dying')){el.classList.add('dying');el.disabled=true;el.removeAttribute('data-monster');setTimeout(()=>{el.remove();creatureTypes.delete(id);},500);}
@@ -139,9 +151,11 @@ function selectCharacter(pid,kind='player',index){
  if(kind==='monster'){const m=player.monsters[index];if(!m)return;S.selectedChar={pid,kind,index,visualId:m.visual_id};}
  else S.selectedChar={pid,kind:'player'};
  hidePreview();renderHand(S.state);
+ $('#hand').scrollLeft=0;
+ $('#hand-title').scrollIntoView({block:'nearest'});
 }
 function hiddenCount(character){return Math.max(0,(character.attack_count??character.attacks.length)-character.attacks.length);}
-function lockedCard(){return '<div class="locked-card" role="img" aria-label="Unknown ability"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="13" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 13V9a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 19v4" stroke="currentColor" stroke-width="2"/></svg><span>Unknown</span></div>';}
+function lockedCard(){return '<div class="locked-card" role="img" aria-label="Unknown ability">'+lockIcon+'<span>Unknown</span></div>';}
 function renderHand(state){
  const character=resolveSelection(state),own=character.pid===state.viewer,monster=S.selectedChar.kind==='monster',back=!own||monster;
  const unknown=own?0:hiddenCount(character),hand=$('#hand');
@@ -152,10 +166,10 @@ function renderHand(state){
  $('#hand-title').firstChild.textContent=own&&!monster?'Your abilities ':monster?state.players[character.pid].name+' · '+character.name+' ':character.name+'’s abilities ';
  $('#hand-help').textContent=own?(monster?'Ally':''):'Opponent · read-only';
  $('#hand-help').classList.toggle('opponent-label',!own);
- const ret=$('#change-character');ret.classList.toggle('hidden',!back);ret.textContent='Your mage';
+ const ret=$('#change-character');ret.classList.remove('hidden');ret.textContent=back?'Your mage':'Inspect opponent';
  for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
   const el=$('#'+side+'-hero'),sprite=el.querySelector('.fighter-sprite'),active=!monster&&p.pid===character.pid;
-  el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('role','button');sprite.tabIndex=0;sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}
+  el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}
   for(const token of $('#'+side+'-monsters').querySelectorAll('[data-monster]')){
    const selected=monster&&Number(token.dataset.pid)===character.pid&&Number(token.dataset.monster)===S.selectedChar.index;
    token.classList.toggle('selected',selected);token.setAttribute('aria-pressed',String(selected));token.setAttribute('aria-label','View '+p.name+'’s monster '+(Number(token.dataset.monster)+1)+' abilities');
@@ -175,7 +189,9 @@ function renderState(state){
   $('#arena-mode').textContent='DUEL';
   const mine=state.priority===state.viewer,ready=state.phase===2;let title,detail;
   const yourTurn=state.active===state.viewer,turnLabel=$('#turn-label');
-  turnLabel.textContent=ready?'Turn '+Math.max(1,state.turn+1)+' · '+(yourTurn?'Your turn':'Opponent’s turn'):'';
+  const turnNumber='Turn '+Math.max(1,state.turn+1);
+  const turnText=ready?turnNumber+' · '+(yourTurn?'Your turn':'Opponent’s turn'):state.phase===3?turnNumber:'';
+  if(turnLabel.textContent!==turnText)turnLabel.textContent=turnText;
   turnLabel.classList.toggle('your-turn',ready&&yourTurn);
   turnLabel.classList.toggle('opponent-turn',ready&&!yourTurn);
   $('#friend-hero').classList.toggle('active-turn',ready&&yourTurn);
@@ -242,9 +258,112 @@ function validBuild(x){if(!x||!Array.isArray(x.core)||!Array.isArray(x.skirmish)
 function serializeBuild(x){return 'OSJA1:'+JSON.stringify({name:x.name||'Loadout',core:x.core,skirmish:x.skirmish,strategy:x.strategy||''});}
 function parseBuild(str){if(str.length>30000)throw Error('Loadout code is too long.');let x;try{x=JSON.parse(str.trim().replace(/^OSJA1:/,''));}catch{throw Error('Invalid OSJA loadout code.');}const err=validBuild(x);if(err)throw Error(err);return {name:String(x.name||'Imported build').slice(0,80),strategy:String(x.strategy||'').slice(0,600),core:x.core,skirmish:x.skirmish};}
 async function copyBuild(x){const code=serializeBuild(x);try{await navigator.clipboard.writeText(code);toast('Loadout copied.');}catch{openModal('copy-build',modalHeader('Copy loadout')+'<div class="modal-body"><textarea class="form-input build-code" id="copy-build-code" readonly>'+escape(code)+'</textarea><p class="form-hint">Select and copy the code.</p></div>');$('#copy-build-code').select();}}
-function renderComps(){const view=$('#comps-view'),saved=readCustomBuilds();const rows=items=>items.map(k=>{const x=S.catalog.find(c=>c.key===k);return x?'<details class="build-card"><summary>'+art(x)+'<span>'+escape(nameOf(x))+'</span></summary><p>'+escape(description(x))+'</p>'+previewKeywords(x.keywords)+'</details>':'';}).join('');const list=(items,custom)=>items.map((x,j)=>'<details class="build"><summary><strong>'+escape(x.name)+'</strong><button type="button" class="favorite-build '+(isFavorite(x,custom)?'starred':'')+'" data-favorite="'+j+'" data-local="'+Number(custom)+'" aria-label="'+favoriteLabel(isFavorite(x,custom))+'" title="'+favoriteLabel(isFavorite(x,custom))+'" aria-pressed="'+isFavorite(x,custom)+'">'+favoriteIcon()+'</button></summary><div class="build-content">'+(x.strategy?'<p>'+escape(x.strategy)+'</p>':'')+'<div class="build-actions"><button class="button secondary" data-build-copy="'+j+'" data-local="'+Number(custom)+'">Copy code</button><button class="button secondary" data-build-edit="'+j+'" data-local="'+Number(custom)+'">'+(custom?'Edit':'Make a copy')+'</button>'+(custom?'<button class="text-button delete-build" data-build-delete="'+j+'">Delete</button>':'')+'</div><div class="build-label">Abilities</div>'+rows(x.core)+(x.skirmish.length?'<div class="build-label">Skirmishes</div>'+rows(x.skirmish):'')+'</div></details>').join('');view.innerHTML='<div class="page-heading"><h1>Compositions</h1><div class="build-actions"><button id="new-build" class="button primary">New build</button><button id="import-build" class="button secondary">Import</button></div></div><h2 class="build-heading">My builds</h2>'+(saved.length?'<div class="build-grid">'+list(saved,true)+'</div>':'<p class="local-empty">No saved builds.</p>')+'<h2 class="build-heading">Example builds</h2><div class="build-grid">'+list(builds,false)+'</div>';$$('[data-favorite]').forEach(el=>el.onclick=e=>{e.preventDefault();e.stopPropagation();const active=toggleFavorite((el.dataset.local==='1'?saved:builds)[Number(el.dataset.favorite)],el.dataset.local==='1');el.className='favorite-build'+(active?' starred':'');el.setAttribute('aria-pressed',String(active));el.setAttribute('aria-label',favoriteLabel(active));el.title=favoriteLabel(active);});$('#new-build').onclick=()=>openBuildEditor();$('#import-build').onclick=()=>openBuildImport();$$('[data-build-copy]').forEach(el=>el.onclick=()=>copyBuild((el.dataset.local==='1'?saved:builds)[Number(el.dataset.buildCopy)]));$$('[data-build-edit]').forEach(el=>el.onclick=()=>{const x=(el.dataset.local==='1'?saved:builds)[Number(el.dataset.buildEdit)];openBuildEditor(x,el.dataset.local==='1');});$$('[data-build-delete]').forEach(el=>el.onclick=()=>{const x=saved[Number(el.dataset.buildDelete)];openModal('delete-build',modalHeader('Delete '+escape(x.name)+'?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="confirm-delete-build">Delete</button></div></div>');$('#confirm-delete-build').onclick=()=>{if(writeCustomBuilds(readCustomBuilds().filter(y=>y.id!==x.id))){closeModal();renderComps();}};});}
+function renderComps(){
+  const view=$('#comps-view'),saved=readCustomBuilds();
+  const abilityRows=items=>items.map(key=>{
+    const ability=S.catalog.find(card=>card.key===key);
+    if(!ability)return '';
+    return `<details class="build-card"><summary>${art(ability)}<span>${escape(nameOf(ability))}</span></summary>
+      <p>${escape(description(ability))}</p>${previewKeywords(ability.keywords)}</details>`;
+  }).join('');
+  const buildRows=(items,custom)=>items.map((build,index)=>{
+    const local=Number(custom),starred=isFavorite(build,custom),label=favoriteLabel(starred);
+    return `<div class="build-row">
+      <button type="button" class="favorite-build${starred?' starred':''}" data-favorite="${index}" data-local="${local}"
+        aria-label="${label}: ${escape(build.name)}" title="${label}" aria-pressed="${starred}">${favoriteIcon()}</button>
+      <details class="build">
+        <summary><strong>${escape(build.name)}</strong></summary>
+        <div class="build-content">
+          ${build.strategy?`<p>${escape(build.strategy)}</p>`:''}
+          <div class="build-actions">
+            <button class="button secondary" data-build-copy="${index}" data-local="${local}">Copy code</button>
+            <button class="button secondary" data-build-edit="${index}" data-local="${local}">${custom?'Edit':'Make a copy'}</button>
+            ${custom?`<button class="text-button delete-build" data-build-delete="${index}">Delete</button>`:''}
+          </div>
+          <div class="build-label">Abilities</div>${abilityRows(build.core)}
+          ${build.skirmish.length?`<div class="build-label">Skirmishes</div>${abilityRows(build.skirmish)}`:''}
+        </div>
+      </details>
+    </div>`;
+  }).join('');
+  view.innerHTML=`<div class="page-heading"><h1>Compositions</h1><div class="build-actions">
+      <button id="new-build" class="button primary">New build</button>
+      <button id="import-build" class="button secondary">Import</button>
+    </div></div>
+    <h2 class="build-heading">My builds</h2>
+    ${saved.length?`<div class="build-list">${buildRows(saved,true)}</div>`:'<p class="local-empty">No saved builds.</p>'}
+    <h2 class="build-heading">Example builds</h2><div class="build-list">${buildRows(builds,false)}</div>`;
+
+  $$('[data-favorite]').forEach(button=>button.onclick=()=>{
+    const custom=button.dataset.local==='1';
+    const build=(custom?saved:builds)[Number(button.dataset.favorite)];
+    const active=toggleFavorite(build,custom),label=favoriteLabel(active);
+    button.className='favorite-build'+(active?' starred':'');
+    button.setAttribute('aria-pressed',String(active));
+    button.setAttribute('aria-label',label+': '+build.name);
+    button.title=label;
+  });
+  $('#new-build').onclick=()=>openBuildEditor();
+  $('#import-build').onclick=()=>openBuildImport();
+  $$('[data-build-copy]').forEach(button=>button.onclick=()=>{
+    copyBuild((button.dataset.local==='1'?saved:builds)[Number(button.dataset.buildCopy)]);
+  });
+  $$('[data-build-edit]').forEach(button=>button.onclick=()=>{
+    const custom=button.dataset.local==='1';
+    openBuildEditor((custom?saved:builds)[Number(button.dataset.buildEdit)],custom);
+  });
+  $$('[data-build-delete]').forEach(button=>button.onclick=()=>{
+    const build=saved[Number(button.dataset.buildDelete)];
+    openModal('delete-build',modalHeader('Delete '+escape(build.name)+'?')+
+      '<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="confirm-delete-build">Delete</button></div></div>');
+    $('#confirm-delete-build').onclick=()=>{
+      if(writeCustomBuilds(readCustomBuilds().filter(savedBuild=>savedBuild.id!==build.id))){
+        closeModal();
+        renderComps();
+      }
+    };
+  });
+}
 function openBuildImport(){openModal('build-import',modalHeader('Import loadout')+'<div class="modal-body"><textarea id="import-build-code" class="form-input build-code" placeholder="Paste OSJA loadout code"></textarea><p id="build-import-error" class="build-error"></p><div class="modal-footer"><button id="import-build-confirm" class="button primary">Import</button></div></div>');$('#import-build-confirm').onclick=()=>{try{openBuildEditor(parseBuild($('#import-build-code').value));}catch(e){$('#build-import-error').textContent=e.message;}};}
-function openBuildEditor(source={},editing=false){const core=new Set(source.core||[]),skirmish=new Set(source.skirmish||[]);openModal('build-edit',modalHeader(editing?'Edit build':'New build')+'<div class="modal-body"><label class="form-label" for="custom-build-name">Name</label><input id="custom-build-name" class="form-input" maxlength="80" value="'+escape(source.name||'')+'"><label class="form-label" for="custom-build-strategy">Notes (optional)</label><textarea id="custom-build-strategy" class="form-input" maxlength="600" rows="2">'+escape(source.strategy||'')+'</textarea><input class="form-input" id="build-search" placeholder="Search abilities"><div id="build-editor-count"></div><div id="build-editor-options"></div><p id="build-editor-error" class="build-error"></p><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="save-custom-build">Save</button></div></div>',true);const refresh=()=>{const q=$('#build-search').value.toLowerCase(),want=core.has('Immer_vorbereitet');if(!want)skirmish.clear();const n=core.has('Verführerisches_Angebot')?6:4;$('#build-editor-count').textContent=core.size+' / '+n+' abilities'+(want?' · '+skirmish.size+' / 3 skirmishes':'');const section=(type,set)=>'<div class="build-editor-grid">'+S.catalog.filter(x=>x.type===type&&(set.has(x.key)||[x.name,description(x),...x.keywords].join(' ').toLowerCase().includes(q))).map(x=>'<label class="build-option"><input type="checkbox" data-build-key="'+escape(x.key)+'" data-type="'+type+'" '+(set.has(x.key)?'checked':'')+'><span>'+escape(nameOf(x))+'</span><small>'+escape(x.keywords.map(k=>labels[k]||k).join(' · '))+'</small></label>').join('')+'</div>';$('#build-editor-options').innerHTML='<h3>Abilities</h3>'+section(0,core)+(want?'<h3>Skirmishes</h3>'+section(1,skirmish):'');$$('[data-build-key]').forEach(el=>el.onchange=()=>{const set=el.dataset.type==='1'?skirmish:core;if(el.checked)set.add(el.dataset.buildKey);else set.delete(el.dataset.buildKey);refresh();});};$('#build-search').oninput=refresh;refresh();$('#save-custom-build').onclick=()=>{const name=$('#custom-build-name').value.trim(),x={id:editing?source.id:crypto.randomUUID(),name,strategy:$('#custom-build-strategy').value.trim(),core:[...core],skirmish:[...skirmish]};const err=!name?'Enter a build name.':validBuild(x);if(err){$('#build-editor-error').textContent=err;return;}const saved=readCustomBuilds(),next=editing?saved.map(y=>y.id===x.id?x:y):[...saved,x];if(next.length>100){$('#build-editor-error').textContent='Maximum 100 saved builds.';return;}if(writeCustomBuilds(next)){closeModal();renderComps();toast('Build saved on this browser.');}};}
+function openBuildEditor(source={},editing=false){
+  const core=new Set(source.core||[]),skirmish=new Set(source.skirmish||[]);
+  openModal('build-edit',modalHeader(editing?'Edit build':'New build')+'<div class="modal-body"><label class="form-label" for="custom-build-name">Name</label><input id="custom-build-name" class="form-input" maxlength="80" value="'+escape(source.name||'')+'"><label class="form-label" for="custom-build-strategy">Notes (optional)</label><textarea id="custom-build-strategy" class="form-input" maxlength="600" rows="2">'+escape(source.strategy||'')+'</textarea><input class="form-input" id="build-search" placeholder="Search abilities"><div id="build-editor-count"></div><div id="build-editor-options"></div><p id="build-editor-error" class="build-error"></p><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="save-custom-build">Save</button></div></div>',true);
+  const refresh=()=>{
+    const query=$('#build-search').value.toLowerCase(),wantSkirmishes=core.has('Immer_vorbereitet');
+    if(!wantSkirmishes)skirmish.clear();
+    const required=core.has('Verführerisches_Angebot')?6:4;
+    $('#build-editor-count').textContent=core.size+' / '+required+' abilities'+
+      (wantSkirmishes?' · '+skirmish.size+' / 3 skirmishes':'');
+
+    const section=(type,selected)=>{
+      const abilities=S.catalog.filter(a=>a.type===type&&(selected.has(a.key)||
+        [a.name,description(a),...a.keywords].join(' ').toLowerCase().includes(query)));
+      return '<div class="build-editor-grid">'+abilities.map(a=>{
+        const key=escape(a.key),nameId='build-option-name-'+key,descriptionId='build-option-description-'+key;
+        const keywords=a.keywords.map(k=>labels[k]||k).join(' · ');
+        const describedBy=descriptionId+(keywords?' build-option-keywords-'+key:'');
+        return `<label class="build-option">
+          <input type="checkbox" data-build-key="${key}" data-type="${type}" aria-labelledby="${nameId}"
+            aria-describedby="${describedBy}" ${selected.has(a.key)?'checked':''}>
+          <span class="build-option-name" id="${nameId}">${escape(nameOf(a))}</span>
+          <span class="build-option-description" id="${descriptionId}">${escape(description(a))}</span>
+          ${keywords?`<small id="build-option-keywords-${key}">${escape(keywords)}</small>`:''}
+        </label>`;
+      }).join('')+'</div>';
+    };
+    $('#build-editor-options').innerHTML='<h3>Abilities</h3>'+section(0,core)+
+      (wantSkirmishes?'<h3>Skirmishes</h3>'+section(1,skirmish):'');
+    $$('[data-build-key]').forEach(input=>input.onchange=()=>{
+      const selected=input.dataset.type==='1'?skirmish:core;
+      if(input.checked)selected.add(input.dataset.buildKey);
+      else selected.delete(input.dataset.buildKey);
+      refresh();
+    });
+  };
+  $('#build-search').oninput=refresh;
+  refresh();
+  $('#save-custom-build').onclick=()=>{const name=$('#custom-build-name').value.trim(),x={id:editing?source.id:crypto.randomUUID(),name,strategy:$('#custom-build-strategy').value.trim(),core:[...core],skirmish:[...skirmish]};const err=!name?'Enter a build name.':validBuild(x);if(err){$('#build-editor-error').textContent=err;return;}const saved=readCustomBuilds(),next=editing?saved.map(y=>y.id===x.id?x:y):[...saved,x];if(next.length>100){$('#build-editor-error').textContent='Maximum 100 saved builds.';return;}if(writeCustomBuilds(next)){closeModal();renderComps();toast('Build saved on this browser.');}};
+}
 function applyBuild(x){const err=validBuild(x);if(err)throw Error(err);S.picks=new Set(x.core);S.skirmishes=new Set(x.skirmish);renderDeck();}
 function deckBuildTools(){const tools=$('#deck-build-tools');if(!tools)return;const saved=readCustomBuilds(),all=[...saved.filter(x=>isFavorite(x,true)),...builds.filter(x=>isFavorite(x,false))];tools.innerHTML='<select id="deck-build-select" class="form-select" aria-label="Saved or example build"><option value="">'+(all.length?'Select a favorite loadout':'No favorite loadouts')+'</option>'+all.map((x,j)=>'<option value="'+j+'">'+escape(x.name)+'</option>').join('')+'</select><button class="button secondary" id="deck-apply-build">Apply</button><details class="deck-paste"><summary>Paste code</summary><textarea id="deck-paste-code" class="form-input build-code" placeholder="Paste OSJA loadout code"></textarea><button class="button secondary" id="deck-paste-apply">Apply code</button><p class="build-error" id="deck-build-error"></p></details>';$('#deck-apply-build').onclick=()=>{const v=$('#deck-build-select').value;if(v==='')return;try{applyBuild(all[Number(v)]);}catch(e){toast(e.message);}};$('#deck-paste-apply').onclick=()=>{try{applyBuild(parseBuild($('#deck-paste-code').value));$('#deck-build-error').textContent='';$('.deck-paste').open=false;}catch(e){$('#deck-build-error').textContent=e.message;}};}
 
@@ -257,10 +376,12 @@ document.addEventListener('pointerout',e=>{const c=e.target.closest?.('#hand .ab
 document.addEventListener('focusin',e=>{const c=e.target.closest?.('#hand .ability-card');if(c)showPreview(c);});
 document.addEventListener('focusout',e=>{if(e.target===previewCard)hidePreview();});
 document.addEventListener('click',e=>{if(e.target.closest?.('#hand .ability-card'))hidePreview();});
-function fitDrawers(){for(const d of [$('#stack-drawer'),$('#match-drawer')]){if(!d?.open)continue;const panel=d.querySelector('.drawer-panel'),r=d.querySelector('summary').getBoundingClientRect(),vh=window.innerHeight,edge=12,gap=10;const above=r.top-edge-gap,below=vh-r.bottom-edge-gap,up=above>=Math.min(230,below)||above>=below;d.classList.toggle('opens-down',!up);panel.style.maxHeight=Math.max(0,Math.min(340,up?above:below))+'px';}}
-for(const d of [$('#stack-drawer'),$('#match-drawer')])d.addEventListener('toggle',()=>{if(d.open){const other=d.id==='stack-drawer'?$('#match-drawer'):$('#stack-drawer');other.open=false;fitDrawers();}});
-window.addEventListener('resize',()=>{fitDrawers();if(previewCard)positionPreview();});
-window.addEventListener('scroll',()=>{fitDrawers();if(previewCard)positionPreview();},{capture:true,passive:true});
+for(const id of ['stack-drawer','match-drawer']){
+ const drawer=$('#'+id),other=$('#'+(id==='stack-drawer'?'match-drawer':'stack-drawer'));
+ drawer.addEventListener('toggle',()=>{if(drawer.open)other.open=false;});
+}
+window.addEventListener('resize',()=>{if(previewCard)positionPreview();});
+window.addEventListener('scroll',()=>{if(previewCard)positionPreview();},{capture:true,passive:true});
 const fxTimers=new WeakMap();
 function motion(el,cls,duration=720){if(!el)return;let timers=fxTimers.get(el);if(!timers){timers=new Map();fxTimers.set(el,timers);}clearTimeout(timers.get(cls));el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);timers.set(cls,setTimeout(()=>{el.classList.remove(cls);timers.delete(cls);},duration));}
 function actor(side,id){return id!=null?$('#'+side+'-monsters').querySelector('[data-visual="'+String(id).replace(/[^0-9-]/g,'')+'"] .monster-sprite'):$('#'+side+'-hero .fighter-sprite');}
@@ -333,6 +454,19 @@ window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
 function botChoice(kind,state){
   const me=state.players[1],enemy=state.players[0];
   if(kind==='stack')return state.stack.filter(a=>a.status===0&&a.owner===0).at(-1)?.index??state.stack.filter(a=>a.status===0).at(-1)?.index??0;
+  if(kind.startsWith('ability:')){
+    const target=state.players[Number(kind.slice('ability:'.length))];
+    return {char:{pid:target.pid,kind:'player'},ab_id:target.attacks[0].ab_id};
+  }
+  if(kind==='copy-ability'){
+    const ab_id=state.copy_targets[0];
+    for(const player of state.players){
+      if(player.attacks.some(a=>a.ab_id===ab_id))return {char:{pid:player.pid,kind:'player'},ab_id};
+      const monster=player.monsters.find(m=>m.attacks.some(a=>a.ab_id===ab_id));
+      if(monster)return {char:{pid:player.pid,kind:'monster',index:monster.index},ab_id};
+    }
+    throw new Error('No eligible ability to copy.');
+  }
   if(kind==='ability'){const a=enemy.attacks.find(a=>!a.keywords.includes('Passiv'))||me.attacks[0];return {char:{pid:a===me.attacks[0]?1:0,kind:'player'},ab_id:a.ab_id};}
   const name=state.stack.at(-1)?.name||'';
   return {pid:/Heilung|Horizont|Schild/.test(name)?1:0,kind:'player'};
@@ -341,17 +475,25 @@ function chooseUI(kind,state){
   return new Promise((resolve,reject)=>{
     const finish=v=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;resolve(v);};
     S.cancelChoice=()=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;reject(new Error('Ability cancelled.'));};
-    const me=state.players[state.viewer],enemy=state.players[1-state.viewer];let content='';
-    const chars=[...state.players.flatMap(p=>[{...p,kind:'player'},...p.monsters])];
+    let content='';
+    const scopedAbility=kind.startsWith('ability:');
+    const players=scopedAbility?[state.players[Number(kind.slice('ability:'.length))]]:state.players;
+    const chars=players.flatMap(p=>[{...p,kind:'player'},...p.monsters]);
     if(kind.startsWith('character')){
       content='<div class="target-grid">'+chars.map((p,i)=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-target="${i}">${portrait(p.pid!==state.viewer)}<div><h3>${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</h3><p>${p.hp} / ${p.max} HP${p.spott?' · Taunt':''}</p></div></button>`).join('')+'</div>';
     }else if(kind==='stack'){
       content='<div class="target-ability-list">'+state.stack.filter(a=>a.status===0).reverse().map(a=>`<button class="target-button ${a.owner!==state.viewer?'enemy-target':''}" data-stack="${a.index}"><div><h3>${escape(a.name)}</h3><p>${escape(a.owner_label)} · ${escape(a.target||'No character target')}${a.target_ability?' · '+escape(a.target_ability):''}</p><p>${escape(stackText(a))}</p>${previewKeywords(stackKeywords(a))}</div>${icon('bolt')}</button>`).join('')+'</div>';
       if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
     }else{
-      content=chars.map((p,i)=>`<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${p.attacks.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`).join('');
+      const eligible=kind==='copy-ability'?new Set(state.copy_targets):null;
+      content=chars.map((p,i)=>{
+        const abilities=eligible?p.attacks.filter(a=>eligible.has(a.ab_id)):p.attacks;
+        if(eligible&&!abilities.length)return '';
+        return `<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${abilities.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`;
+      }).join('');
     }
-    openModal('target',modalHeader(kind==='stack'?'Choose an ability on the stack':kind==='ability'?'Choose a character’s ability':'Choose your target','',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
+    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
+    openModal('target',modalHeader(title,'',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
     $$('[data-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.target)];finish({pid:p.pid,kind:p.kind,index:p.index});});
     $$('[data-stack]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.stack)));
     $$('[data-ability-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.character)];finish({char:{pid:p.pid,kind:p.kind,index:p.index},ab_id:Number(b.dataset.abilityTarget)});});
@@ -525,8 +667,15 @@ document.addEventListener('click',e=>{
   }
   const monster=e.target.closest('[data-monster]');if(monster&&S.state)selectCharacter(Number(monster.dataset.pid),'monster',Number(monster.dataset.monster));
 });
-for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){const el=$('#'+id);const select=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};el.onclick=select;el.onkeydown=e=>{if(e.target.matches('.fighter-sprite')&&['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();select();}};}
-$('#change-character').onclick=()=>{if(S.state)selectCharacter(S.state.viewer);};
+for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){
+ $('#'+id).onclick=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};
+}
+$('#change-character').onclick=()=>{
+ if(!S.state)return;
+ const {viewer}=S.state;
+ const viewingOwnMage=S.selectedChar.pid===viewer&&S.selectedChar.kind==='player';
+ selectCharacter(viewingOwnMage?1-viewer:viewer);
+};
 $('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
 $('#settings-button').onclick=openSettings;$('#profile-button').onclick=openSettings;$('#quick-rules').onclick=()=>showView('rules');
 $('#room-code').onclick=copyInvite;
