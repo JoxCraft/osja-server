@@ -90,20 +90,29 @@ const lockIcon='<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="13" w
 function abilityCounters(a,context){
  const live=context==='hand'||context==='inspect';
  const limited=live&&Number.isFinite(a.limit),remaining=limited?Math.max(0,a.limit-(a.used||0)):null;
- const cooldown=live&&remaining!==0?Math.max(0,Number(a.cooldown)||0,Number(a.watch_lock)||0):0;
+ const isSuper=(a.keywords||[]).some(k=>/^Super\d*$/.test(k));
+ const watch=live?Math.max(0,Number(a.watch_lock)||0):0;
+ const superCooldown=live&&isSuper?Math.max(0,Number(a.cooldown)||0):0;
+ const cooldown=Math.max(watch,superCooldown);
  const parts=[],status=[];
  if(limited){const label=remaining+' of '+a.limit+' uses remaining';parts.push('<span class="use-counter '+(remaining===0?'uses-exhausted':'')+'" title="'+label+'">'+remaining+'/'+a.limit+'</span>');status.push(label);}
- if(cooldown>0){const source=a.watch_lock>0?'Wachsames Auge':(a.keywords||[]).some(k=>k.startsWith('Super'))?'Super cooldown':'Reuse lock';const label=source+' · '+cooldown+' cycle'+(cooldown===1?'':'s')+' remaining at current slot';parts.push('<span class="cooldown-counter" title="'+label+'"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"/></svg><span>'+cooldown+'</span></span>');status.push(label);}
- return {html:parts.length?'<span class="card-counters">'+parts.join('')+'</span>':'',status:status.join(' · ')};
+ let overlay='';
+ if(cooldown>0){
+  const source=watch>0?(superCooldown>0?'Wachsames Auge / Super cooldown':'Wachsames Auge'):'Super cooldown';
+  const label=source+' · '+cooldown+' cycle'+(cooldown===1?'':'s')+' remaining at current slot';
+  overlay='<span class="card-lock-overlay" aria-hidden="true"><span class="card-lock-mark"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="1.5"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/><path d="M12 14v3"/></svg><strong>'+cooldown+'</strong></span></span>';
+  status.push(label);
+ }
+ return {html:parts.length?'<span class="card-counters">'+parts.join('')+'</span>':'',overlay,status:status.join(' · ')};
 }
 function card(a,context='hand',i=0){
   const keys=a.keywords||[],chosen=(a.type===1?S.skirmishes:S.picks).has(a.key),passive=keys.includes('Passiv');
   const playable=context==='hand'&&a.available&&!S.busy&&(!S.isOnline||S.onlinePeer);
   const counters=abilityCounters(a,context);
   const status=passive?'Always active':a.available?'Ready to play':a.limit&&a.used>=a.limit?'Uses spent':'Timing / cooldown';
-  return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" data-preview-status="${escape(counters.status)}" aria-label="${escape(nameOf(a))}${counters.status?', '+escape(counters.status):''}${context==='deck'?(chosen?', selected':', select ability'):''}">
+  return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${counters.overlay?'cooldown-locked':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" data-preview-status="${escape(counters.status)}" aria-label="${escape(nameOf(a))}${counters.status?', '+escape(counters.status):''}${context==='deck'?(chosen?', selected':', select ability'):''}">
     <div class="card-top">${a.type===1?'<span class="card-type">Skirmish</span>':''}${context==='deck'&&chosen?'<span class="card-corner">✓</span>':counters.html}</div>
-    <div class="card-art">${art(a)}</div><div class="card-content"><h3>${escape(nameOf(a))}</h3><p class="card-description">${escape(description(a))}</p>${keys.length?'<div class="card-keywords">'+keys.map(keyword).join('')+'</div>':''}</div>${context==='hand'?`<div class="card-footer-state"><i></i>${status}</div>`:''}</button>`;
+    <div class="card-art">${art(a)}</div><div class="card-content"><h3>${escape(nameOf(a))}</h3><p class="card-description">${escape(description(a))}</p>${keys.length?'<div class="card-keywords">'+keys.map(keyword).join('')+'</div>':''}</div>${context==='hand'?`<div class="card-footer-state"><i></i>${status}</div>`:''}${counters.overlay}</button>`;
 }
 function fillIcons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
 function toast(text){clearTimeout(toastTimer);$('#toast').textContent=text;$('#toast').classList.remove('hidden');toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),5500);}
