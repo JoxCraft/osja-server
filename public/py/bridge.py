@@ -30,6 +30,7 @@ class Client:
         self.pid = pid
         self.targeting_split = False
         self.character_asks = 0
+        self.original_friendly_ability_pid = None
     async def message(self, text): note(self.pid,text)
     async def win(self): return True
     async def choose(self, kind):
@@ -43,9 +44,15 @@ class Client:
         result = await self.choose('character-optional' if optional else 'character')
         if result is None: return None
         return resolve_char(result)
-    async def getatktarget(self):
-        result = await self.choose('ability')
+    async def getatktarget(self, friendly_ability_pid=None):
+        if friendly_ability_pid is None:
+            friendly_ability_pid = self.original_friendly_ability_pid
+            self.original_friendly_ability_pid = None
+        kind = 'ability' if friendly_ability_pid is None else f'ability:{friendly_ability_pid}'
+        result = await self.choose(kind)
         char = resolve_char(result['char'])
+        if friendly_ability_pid is not None and char.spieler_id != friendly_ability_pid:
+            raise ValueError('Choose one of the casting side’s abilities.')
         ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
         if ab is None: raise ValueError('That ability is no longer available.')
         if char.spieler_id != self.pid and not char.is_monster and not any(item is ab for item in game.clients[self.pid].spieler.atk_known):
@@ -203,10 +210,13 @@ async def dispatch(pid,action,data=None):
         client=game.clients[pid].client
         client.targeting_split=ab.attacke.name.startswith('Schuss und Schlag')
         client.character_asks=0
+        if mode == 'original' and ab.attacke.name in ('Schnell', 'Schneller'):
+            client.original_friendly_ability_pid = owner.spieler_id
         try:
             await eng.attacke_gewählt(game,owner,ab)
         finally:
             client.targeting_split=False
+            client.original_friendly_ability_pid = None
     elif action=='resign':
         if game.phase==3: return False
         game.winner=game.clients[1-pid].spieler.name;game.phase=3

@@ -368,35 +368,45 @@ class Lobby:
 lobbies = []
 
 
+def ability_target_owner(ability: Attacke, owner: Spieler | Monster) -> int | None:
+    if ability.name in ("Schnell", "Schneller"):
+        return owner.spieler_id
+    return None
+
+
 async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
-                      t_2: bool = False, optional_stack: bool = False):
+                      t_2: bool = False, optional_stack: bool = False, friendly_ability_pid: int | None = None):
     old_prio = lobby.priority
-    lobby.priority = [index for index, element in enumerate(lobby.clients) if element.client == client][0]
-    a: Spieler | Monster | None
-    b: AttackeBesitz | None
-    c: int | None
-    d: Spieler | Monster | None
+    lobby.priority = next(i for i, element in enumerate(lobby.clients) if element.client == client)
     a, b, c, d = None, None, None, None
-    if t_atk:
-        a, b = await client.getatktarget()
-        known = lobby.clients[1 - a.spieler_id].spieler.atk_known
-        if not any(item is b for item in known):
-            known.append(b)
-    elif t_1:
-        a = await client.getcharactertarget()
-    if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
-        c = await client.getstacktarget()
-    if t_2:
-        d = await client.getcharactertarget()
-    lobby.priority = old_prio
-    return a, b, c, d
+    try:
+        if t_atk:
+            if friendly_ability_pid is None:
+                a, b = await client.getatktarget()
+            else:
+                a, b = await client.getatktarget(friendly_ability_pid)
+                if a.spieler_id != friendly_ability_pid:
+                    raise ValueError("Choose one of the casting side’s abilities.")
+            known = lobby.clients[1 - a.spieler_id].spieler.atk_known
+            if not any(item is b for item in known):
+                known.append(b)
+        elif t_1:
+            a = await client.getcharactertarget()
+        if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
+            c = await client.getstacktarget()
+        if t_2:
+            d = await client.getcharactertarget()
+        return a, b, c, d
+    finally:
+        lobby.priority = old_prio
 
 
 async def attacke_gewählt(lobby: Lobby, owner: Spieler | Monster, attacke: AttackeBesitz):
     if lobby.phase == 2:
         l = attacke.attacke.targets
         t_1, t_atk, t_stk, t_2 = await ask_targets(lobby, lobby.clients[owner.spieler_id].client, l[0], l[1], l[2],
-                                                   l[3], optional_stack=attacke.attacke.name == "Schild und Schwert")
+                                                   l[3], optional_stack=attacke.attacke.name == "Schild und Schwert",
+                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner))
         await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)
 
 
@@ -1041,7 +1051,8 @@ async def attacken_ausführen(lobby: Lobby):
                                 t_1, t_atk, t_stk, t_2 = await ask_targets(lobby,
                                                                            lobby.clients[atk.owner.spieler_id].client,
                                                                            l_ask[0], l_ask[1], l_ask[2], l_ask[3],
-                                                                           optional_stack=dupe.attacke.name == "Schild und Schwert")
+                                                                           optional_stack=dupe.attacke.name == "Schild und Schwert",
+                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner))
                                 a_e = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
                                                         t_atk=t_atk, t_stk=t_stk, t_2=t_2)
                                 a_e2 = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
@@ -1111,7 +1122,8 @@ async def attacken_ausführen(lobby: Lobby):
                                         a,b,c,d = await ask_targets(lobby,client=lobby.clients[atk.owner.spieler_id].client,
                                                           t_1=t_atk.attacke.targets[0],t_atk=t_atk.attacke.targets[1],
                                                           t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],
-                                                          optional_stack=t_atk.attacke.name == "Schild und Schwert")
+                                                          optional_stack=t_atk.attacke.name == "Schild und Schwert",
+                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1))
                                         if kein_Schaden in keys:
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d,

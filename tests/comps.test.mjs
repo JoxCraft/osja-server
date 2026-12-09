@@ -28,6 +28,7 @@ function verifyComps(source,catalog,builds) {
  assert(typeof $('#import-build').onclick==='function','Import handler missing');
  assert(listeners['[data-favorite]'].length===builds.length,'Favorite handlers missing');
  const firstStar=listeners['[data-favorite]'][0],previousMarkup=$('#comps-view').innerHTML;
+ assert(/<div class="build-row">\s*<button[^>]+data-favorite="0"[^>]*>.*?<\/button>\s*<details class="build">/s.test(previousMarkup),'Favorite control is nested inside the build disclosure');
  firstStar.onclick({preventDefault(){},stopPropagation(){}});
  assert(api.isFavorite(builds[0],false),'Favorite not saved');
  assert(firstStar['aria-pressed']==='true'&&firstStar.className==='favorite-build starred','Selected visual state missing');

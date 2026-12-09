@@ -227,7 +227,72 @@ function validBuild(x){if(!x||!Array.isArray(x.core)||!Array.isArray(x.skirmish)
 function serializeBuild(x){return 'OSJA1:'+JSON.stringify({name:x.name||'Loadout',core:x.core,skirmish:x.skirmish,strategy:x.strategy||''});}
 function parseBuild(str){if(str.length>30000)throw Error('Loadout code is too long.');let x;try{x=JSON.parse(str.trim().replace(/^OSJA1:/,''));}catch{throw Error('Invalid OSJA loadout code.');}const err=validBuild(x);if(err)throw Error(err);return {name:String(x.name||'Imported build').slice(0,80),strategy:String(x.strategy||'').slice(0,600),core:x.core,skirmish:x.skirmish};}
 async function copyBuild(x){const code=serializeBuild(x);try{await navigator.clipboard.writeText(code);toast('Loadout copied.');}catch{openModal('copy-build',modalHeader('Copy loadout')+'<div class="modal-body"><textarea class="form-input build-code" id="copy-build-code" readonly>'+escape(code)+'</textarea><p class="form-hint">Select and copy the code.</p></div>');$('#copy-build-code').select();}}
-function renderComps(){const view=$('#comps-view'),saved=readCustomBuilds();const rows=items=>items.map(k=>{const x=S.catalog.find(c=>c.key===k);return x?'<details class="build-card"><summary>'+art(x)+'<span>'+escape(nameOf(x))+'</span></summary><p>'+escape(description(x))+'</p>'+previewKeywords(x.keywords)+'</details>':'';}).join('');const list=(items,custom)=>items.map((x,j)=>'<details class="build"><summary><strong>'+escape(x.name)+'</strong><button type="button" class="favorite-build '+(isFavorite(x,custom)?'starred':'')+'" data-favorite="'+j+'" data-local="'+Number(custom)+'" aria-label="'+favoriteLabel(isFavorite(x,custom))+'" title="'+favoriteLabel(isFavorite(x,custom))+'" aria-pressed="'+isFavorite(x,custom)+'">'+favoriteIcon()+'</button></summary><div class="build-content">'+(x.strategy?'<p>'+escape(x.strategy)+'</p>':'')+'<div class="build-actions"><button class="button secondary" data-build-copy="'+j+'" data-local="'+Number(custom)+'">Copy code</button><button class="button secondary" data-build-edit="'+j+'" data-local="'+Number(custom)+'">'+(custom?'Edit':'Make a copy')+'</button>'+(custom?'<button class="text-button delete-build" data-build-delete="'+j+'">Delete</button>':'')+'</div><div class="build-label">Abilities</div>'+rows(x.core)+(x.skirmish.length?'<div class="build-label">Skirmishes</div>'+rows(x.skirmish):'')+'</div></details>').join('');view.innerHTML='<div class="page-heading"><h1>Compositions</h1><div class="build-actions"><button id="new-build" class="button primary">New build</button><button id="import-build" class="button secondary">Import</button></div></div><h2 class="build-heading">My builds</h2>'+(saved.length?'<div class="build-grid">'+list(saved,true)+'</div>':'<p class="local-empty">No saved builds.</p>')+'<h2 class="build-heading">Example builds</h2><div class="build-grid">'+list(builds,false)+'</div>';$$('[data-favorite]').forEach(el=>el.onclick=e=>{e.preventDefault();e.stopPropagation();const active=toggleFavorite((el.dataset.local==='1'?saved:builds)[Number(el.dataset.favorite)],el.dataset.local==='1');el.className='favorite-build'+(active?' starred':'');el.setAttribute('aria-pressed',String(active));el.setAttribute('aria-label',favoriteLabel(active));el.title=favoriteLabel(active);});$('#new-build').onclick=()=>openBuildEditor();$('#import-build').onclick=()=>openBuildImport();$$('[data-build-copy]').forEach(el=>el.onclick=()=>copyBuild((el.dataset.local==='1'?saved:builds)[Number(el.dataset.buildCopy)]));$$('[data-build-edit]').forEach(el=>el.onclick=()=>{const x=(el.dataset.local==='1'?saved:builds)[Number(el.dataset.buildEdit)];openBuildEditor(x,el.dataset.local==='1');});$$('[data-build-delete]').forEach(el=>el.onclick=()=>{const x=saved[Number(el.dataset.buildDelete)];openModal('delete-build',modalHeader('Delete '+escape(x.name)+'?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="confirm-delete-build">Delete</button></div></div>');$('#confirm-delete-build').onclick=()=>{if(writeCustomBuilds(readCustomBuilds().filter(y=>y.id!==x.id))){closeModal();renderComps();}};});}
+function renderComps(){
+  const view=$('#comps-view'),saved=readCustomBuilds();
+  const abilityRows=items=>items.map(key=>{
+    const ability=S.catalog.find(card=>card.key===key);
+    if(!ability)return '';
+    return `<details class="build-card"><summary>${art(ability)}<span>${escape(nameOf(ability))}</span></summary>
+      <p>${escape(description(ability))}</p>${previewKeywords(ability.keywords)}</details>`;
+  }).join('');
+  const buildRows=(items,custom)=>items.map((build,index)=>{
+    const local=Number(custom),starred=isFavorite(build,custom),label=favoriteLabel(starred);
+    return `<div class="build-row">
+      <button type="button" class="favorite-build${starred?' starred':''}" data-favorite="${index}" data-local="${local}"
+        aria-label="${label}: ${escape(build.name)}" title="${label}" aria-pressed="${starred}">${favoriteIcon()}</button>
+      <details class="build">
+        <summary><strong>${escape(build.name)}</strong></summary>
+        <div class="build-content">
+          ${build.strategy?`<p>${escape(build.strategy)}</p>`:''}
+          <div class="build-actions">
+            <button class="button secondary" data-build-copy="${index}" data-local="${local}">Copy code</button>
+            <button class="button secondary" data-build-edit="${index}" data-local="${local}">${custom?'Edit':'Make a copy'}</button>
+            ${custom?`<button class="text-button delete-build" data-build-delete="${index}">Delete</button>`:''}
+          </div>
+          <div class="build-label">Abilities</div>${abilityRows(build.core)}
+          ${build.skirmish.length?`<div class="build-label">Skirmishes</div>${abilityRows(build.skirmish)}`:''}
+        </div>
+      </details>
+    </div>`;
+  }).join('');
+  view.innerHTML=`<div class="page-heading"><h1>Compositions</h1><div class="build-actions">
+      <button id="new-build" class="button primary">New build</button>
+      <button id="import-build" class="button secondary">Import</button>
+    </div></div>
+    <h2 class="build-heading">My builds</h2>
+    ${saved.length?`<div class="build-list">${buildRows(saved,true)}</div>`:'<p class="local-empty">No saved builds.</p>'}
+    <h2 class="build-heading">Example builds</h2><div class="build-list">${buildRows(builds,false)}</div>`;
+
+  $$('[data-favorite]').forEach(button=>button.onclick=()=>{
+    const custom=button.dataset.local==='1';
+    const build=(custom?saved:builds)[Number(button.dataset.favorite)];
+    const active=toggleFavorite(build,custom),label=favoriteLabel(active);
+    button.className='favorite-build'+(active?' starred':'');
+    button.setAttribute('aria-pressed',String(active));
+    button.setAttribute('aria-label',label+': '+build.name);
+    button.title=label;
+  });
+  $('#new-build').onclick=()=>openBuildEditor();
+  $('#import-build').onclick=()=>openBuildImport();
+  $$('[data-build-copy]').forEach(button=>button.onclick=()=>{
+    copyBuild((button.dataset.local==='1'?saved:builds)[Number(button.dataset.buildCopy)]);
+  });
+  $$('[data-build-edit]').forEach(button=>button.onclick=()=>{
+    const custom=button.dataset.local==='1';
+    openBuildEditor((custom?saved:builds)[Number(button.dataset.buildEdit)],custom);
+  });
+  $$('[data-build-delete]').forEach(button=>button.onclick=()=>{
+    const build=saved[Number(button.dataset.buildDelete)];
+    openModal('delete-build',modalHeader('Delete '+escape(build.name)+'?')+
+      '<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="confirm-delete-build">Delete</button></div></div>');
+    $('#confirm-delete-build').onclick=()=>{
+      if(writeCustomBuilds(readCustomBuilds().filter(savedBuild=>savedBuild.id!==build.id))){
+        closeModal();
+        renderComps();
+      }
+    };
+  });
+}
 function openBuildImport(){openModal('build-import',modalHeader('Import loadout')+'<div class="modal-body"><textarea id="import-build-code" class="form-input build-code" placeholder="Paste OSJA loadout code"></textarea><p id="build-import-error" class="build-error"></p><div class="modal-footer"><button id="import-build-confirm" class="button primary">Import</button></div></div>');$('#import-build-confirm').onclick=()=>{try{openBuildEditor(parseBuild($('#import-build-code').value));}catch(e){$('#build-import-error').textContent=e.message;}};}
 function openBuildEditor(source={},editing=false){const core=new Set(source.core||[]),skirmish=new Set(source.skirmish||[]);openModal('build-edit',modalHeader(editing?'Edit build':'New build')+'<div class="modal-body"><label class="form-label" for="custom-build-name">Name</label><input id="custom-build-name" class="form-input" maxlength="80" value="'+escape(source.name||'')+'"><label class="form-label" for="custom-build-strategy">Notes (optional)</label><textarea id="custom-build-strategy" class="form-input" maxlength="600" rows="2">'+escape(source.strategy||'')+'</textarea><input class="form-input" id="build-search" placeholder="Search abilities"><div id="build-editor-count"></div><div id="build-editor-options"></div><p id="build-editor-error" class="build-error"></p><div class="modal-footer"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="save-custom-build">Save</button></div></div>',true);const refresh=()=>{const q=$('#build-search').value.toLowerCase(),want=core.has('Immer_vorbereitet');if(!want)skirmish.clear();const n=core.has('Verführerisches_Angebot')?6:4;$('#build-editor-count').textContent=core.size+' / '+n+' abilities'+(want?' · '+skirmish.size+' / 3 skirmishes':'');const section=(type,set)=>'<div class="build-editor-grid">'+S.catalog.filter(x=>x.type===type&&(set.has(x.key)||[x.name,description(x),...x.keywords].join(' ').toLowerCase().includes(q))).map(x=>'<label class="build-option"><input type="checkbox" data-build-key="'+escape(x.key)+'" data-type="'+type+'" '+(set.has(x.key)?'checked':'')+'><span>'+escape(nameOf(x))+'</span><small>'+escape(x.keywords.map(k=>labels[k]||k).join(' · '))+'</small></label>').join('')+'</div>';$('#build-editor-options').innerHTML='<h3>Abilities</h3>'+section(0,core)+(want?'<h3>Skirmishes</h3>'+section(1,skirmish):'');$$('[data-build-key]').forEach(el=>el.onchange=()=>{const set=el.dataset.type==='1'?skirmish:core;if(el.checked)set.add(el.dataset.buildKey);else set.delete(el.dataset.buildKey);refresh();});};$('#build-search').oninput=refresh;refresh();$('#save-custom-build').onclick=()=>{const name=$('#custom-build-name').value.trim(),x={id:editing?source.id:crypto.randomUUID(),name,strategy:$('#custom-build-strategy').value.trim(),core:[...core],skirmish:[...skirmish]};const err=!name?'Enter a build name.':validBuild(x);if(err){$('#build-editor-error').textContent=err;return;}const saved=readCustomBuilds(),next=editing?saved.map(y=>y.id===x.id?x:y):[...saved,x];if(next.length>100){$('#build-editor-error').textContent='Maximum 100 saved builds.';return;}if(writeCustomBuilds(next)){closeModal();renderComps();toast('Build saved on this browser.');}};}
 function applyBuild(x){const err=validBuild(x);if(err)throw Error(err);S.picks=new Set(x.core);S.skirmishes=new Set(x.skirmish);renderDeck();}
@@ -318,6 +383,10 @@ window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
 function botChoice(kind,state){
   const me=state.players[1],enemy=state.players[0];
   if(kind==='stack')return state.stack.filter(a=>a.status===0&&a.owner===0).at(-1)?.index??state.stack.filter(a=>a.status===0).at(-1)?.index??0;
+  if(kind.startsWith('ability:')){
+    const target=state.players[Number(kind.slice('ability:'.length))];
+    return {char:{pid:target.pid,kind:'player'},ab_id:target.attacks[0].ab_id};
+  }
   if(kind==='ability'){const a=enemy.attacks.find(a=>!a.keywords.includes('Passiv'))||me.attacks[0];return {char:{pid:a===me.attacks[0]?1:0,kind:'player'},ab_id:a.ab_id};}
   const name=state.stack.at(-1)?.name||'';
   return {pid:/Heilung|Horizont|Schild/.test(name)?1:0,kind:'player'};
@@ -326,8 +395,10 @@ function chooseUI(kind,state){
   return new Promise((resolve,reject)=>{
     const finish=v=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;resolve(v);};
     S.cancelChoice=()=>{S.cancelChoice=null;$('#modal').close();S.modalType=null;reject(new Error('Ability cancelled.'));};
-    const me=state.players[state.viewer],enemy=state.players[1-state.viewer];let content='';
-    const chars=[...state.players.flatMap(p=>[{...p,kind:'player'},...p.monsters])];
+    let content='';
+    const scopedAbility=kind.startsWith('ability:');
+    const players=scopedAbility?[state.players[Number(kind.slice('ability:'.length))]]:state.players;
+    const chars=players.flatMap(p=>[{...p,kind:'player'},...p.monsters]);
     if(kind.startsWith('character')){
       content='<div class="target-grid">'+chars.map((p,i)=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-target="${i}">${portrait(p.pid!==state.viewer)}<div><h3>${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</h3><p>${p.hp} / ${p.max} HP${p.spott?' · Taunt':''}</p></div></button>`).join('')+'</div>';
     }else if(kind==='stack'){
@@ -336,7 +407,8 @@ function chooseUI(kind,state){
     }else{
       content=chars.map((p,i)=>`<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${p.attacks.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`).join('');
     }
-    openModal('target',modalHeader(kind==='stack'?'Choose an ability on the stack':kind==='ability'?'Choose a character’s ability':'Choose your target','',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
+    const title=kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
+    openModal('target',modalHeader(title,'',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
     $$('[data-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.target)];finish({pid:p.pid,kind:p.kind,index:p.index});});
     $$('[data-stack]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.stack)));
     $$('[data-ability-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.character)];finish({char:{pid:p.pid,kind:p.kind,index:p.index},ab_id:Number(b.dataset.abilityTarget)});});

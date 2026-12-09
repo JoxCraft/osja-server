@@ -5,6 +5,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def load(name,path):
@@ -125,7 +126,8 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
         target=ext.AttackeBesitz(ext.Schwertschlag)
         fast=ext.AttackeBesitz(ext.Schnell_Atk)
         a.stats.attacken=[target,fast]
-        async def choose(): return a,target
+        async def choose(friendly_ability_pid=None):
+            return a,target
         g.clients[0].client.getatktarget=choose
         await ext.attacke_gewählt(g,a,fast)
         self.assertIs(g.stack.attacken[-1].t_atk,target)
@@ -270,6 +272,54 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         for viewer in (0,1):
             self.assertEqual(bridge.snapshot(viewer)['stack'][-1]['target_ability'],'Schwertschlag')
             self.assertTrue(any('targets Alpha · Schwertschlag' in msg for msg in bridge.snapshot(viewer)['log']))
+
+    async def test_fast_buffs_reject_enemy_targets_and_reveal_friendly_targets(self):
+        for module, mode in ((eng, 'original'), (ext, 'completed')):
+            for caster in (0, 1):
+                for card in ('Schnell_Atk', 'Schneller'):
+                    with self.subTest(mode=mode, caster=caster, card=card), patch.object(bridge, 'eng', module):
+                        opponent = 1 - caster
+                        await bridge.start(['Alpha', 'Beta'], mode)
+                        await bridge.dispatch(caster, 'pick', {'base': [card, 'Schwertschlag', 'Messerstich', 'Heilung']})
+                        await bridge.dispatch(opponent, 'pick', {'base': ['Metallschild', 'Konter', 'Finale', 'Wand']})
+                        await bridge.dispatch(caster, 'bid', {'amount': 5})
+                        await bridge.dispatch(opponent, 'bid', {'amount': 0})
+
+                        client = bridge.game.clients[caster].client
+                        mage = bridge.game.clients[caster].spieler
+                        enemy = bridge.game.clients[opponent].spieler
+                        buff, own_ability = mage.stats.attacken[:2]
+                        enemy_ability, counter = enemy.stats.attacken[:2]
+                        target_pid, target = opponent, enemy_ability
+
+                        async def choose_ability(kind):
+                            self.assertEqual(kind, f'ability:{caster}')
+                            return {'char': {'pid': target_pid, 'kind': 'player'}, 'ab_id': id(target)}
+
+                        client.choose = choose_ability
+                        with self.assertRaisesRegex(ValueError, 'casting side'):
+                            await bridge.dispatch(caster, 'play', {'ab_id': id(buff)})
+                        self.assertFalse(bridge.game.stack.attacken)
+
+                        target_pid, target = caster, own_ability
+                        self.assertNotIn('Schwertschlag', [a['name'] for a in bridge.snapshot(opponent)['players'][caster]['attacks']])
+                        await bridge.dispatch(caster, 'play', {'ab_id': id(buff)})
+                        view = bridge.snapshot(opponent)
+                        cast = view['stack'][-1]
+                        self.assertEqual((view['priority'], cast['status']), (opponent, 0))
+                        self.assertEqual(cast['target_ability'], 'Schwertschlag')
+                        self.assertIn('Schwertschlag', [a['name'] for a in view['players'][caster]['attacks']])
+
+                        async def choose_stack(kind):
+                            self.assertEqual(kind, 'stack')
+                            return cast['index']
+
+                        bridge.game.clients[opponent].client.choose = choose_stack
+                        await bridge.dispatch(opponent, 'play', {'ab_id': id(counter)})
+                        await bridge.dispatch(caster, 'pass')
+                        after = bridge.snapshot(opponent)
+                        self.assertEqual(after['stack'][cast['index']]['status'], 2)
+                        self.assertEqual([a['name'] for a in after['players'][caster]['attacks']].count('Schwertschlag'), 1)
 
     async def test_checkpoint_retains_identity_and_randomness(self):
         await self.make_ready();before=json.loads(json.dumps(bridge.checkpoint()))
