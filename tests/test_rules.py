@@ -120,6 +120,38 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_schnell_targets_revealed_before_counter_and_no_duplicate(self):
+        g,a,b=game(ext); b.stop_react=True
+        target=ext.AttackeBesitz(ext.Schwertschlag)
+        fast=ext.AttackeBesitz(ext.Schnell_Atk)
+        a.stats.attacken=[target,fast]
+        async def choose(): return a,target
+        g.clients[0].client.getatktarget=choose
+        await ext.attacke_gewählt(g,a,fast)
+        self.assertIs(g.stack.attacken[-1].t_atk,target)
+        self.assertEqual(g.stack.attacken[-1].ausgeführt,0)
+        self.assertTrue(any(item is target for item in b.atk_known))
+        await ext.ask_targets(g,g.clients[0].client,t_atk=True)
+        self.assertEqual(sum(item is target for item in b.atk_known),1)
+        g.stack.attacken[-1].ausgeführt=2
+        await ext.attacken_ausführen(g)
+        self.assertTrue(any(item is target for item in b.atk_known))
+        self.assertNotIn(ext.Schnell,target.x_keywords)
+
+    async def test_schnell_schedules_next_end_phase_and_expiry(self):
+        for time,expected in ((0,3),(1,3),(2,3),(3,8),(4,8),(7,8),(8,13)):
+            g,a,b=game(ext);g.turntime=time
+            target=ext.AttackeBesitz(ext.Schwertschlag)
+            g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schnell_Atk,a,t_1=a,t_atk=target))
+            await ext.attacken_ausführen(g)
+            self.assertEqual([e.time for e in g.events],[expected,expected+2])
+            self.assertNotIn(ext.Schnell,target.x_keywords)
+            for i,should_have in ((0,True),(1,False)):
+                g.turntime=g.events[i].time
+                g.stack.attacken.append(g.events[i].event)
+                await ext.attacken_ausführen(g)
+                self.assertEqual(ext.Schnell in target.x_keywords,should_have)
+
 
     async def test_played_keywords_preserved_after_cast(self):
         g,a,b=game(ext)
@@ -222,6 +254,22 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),2)
         bridge.eng.verraten(bridge.game,observer)
         self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),4)
+
+    async def test_target_visibility_in_both_snapshots(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        target=owner.stats.attacken[0]
+        client=bridge.game.clients[0].client
+        async def choose(kind):
+            return {'char':{'pid':0,'kind':'player'},'ab_id':id(target)}
+        client.choose=choose
+        await client.getatktarget()
+        self.assertIn('Schwertschlag',[a['name'] for a in bridge.snapshot(1)['players'][0]['attacks']])
+        self.assertNotIn('Konter',[a['name'] for a in bridge.snapshot(1)['players'][0]['attacks']])
+        bridge.game.stack.attacken.append(eng.AttackeEingesetzt(eng.Schnell_Atk,owner,t_1=owner,t_atk=target))
+        for viewer in (0,1):
+            self.assertEqual(bridge.snapshot(viewer)['stack'][-1]['target_ability'],'Schwertschlag')
+            self.assertTrue(any('targets Alpha · Schwertschlag' in msg for msg in bridge.snapshot(viewer)['log']))
 
     async def test_checkpoint_retains_identity_and_randomness(self):
         await self.make_ready();before=json.loads(json.dumps(bridge.checkpoint()))

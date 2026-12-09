@@ -190,7 +190,7 @@ Schneesturm = Attacke(name="Schneesturm",
                            "erleidet er 10 Schaden. Jedes Mal wenn ein Spieler eine Attacke im Zug seines Gegners "
                            "erfolgreich ausführt, erleidet dieser Gegner 10 Schaden",
                       keywords=[Passiv], type=0)
-Schnell_Atk = Attacke(name="Schnell", text="Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell",
+Schnell_Atk = Attacke(name="Schnell", text="Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.",
                       keywords=[Extra, Schnell], type=0, targets=[True, True, 0, 0])
 Schneller = Attacke(name="Schneller",
                     text="Verleihe eine deiner Attacken in diesem Zug schnell und „Diese Attacke kann keinem Gegner "
@@ -379,9 +379,9 @@ async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = Fal
     a, b, c, d = None, None, None, None
     if t_atk:
         a, b = await client.getatktarget()
-        if a == lobby.clients[lobby.priority].spieler:
-            if b not in lobby.clients[lobby.priority - 1].spieler.atk_known:
-                lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)
+        known = lobby.clients[1 - a.spieler_id].spieler.atk_known
+        if not any(item is b for item in known):
+            known.append(b)
     elif t_1:
         a = await client.getcharactertarget()
     if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
@@ -1206,7 +1206,7 @@ async def attacken_ausführen(lobby: Lobby):
                                     and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):
                                 block(lobby, atk.t_stk, 50)
                         case "Schnell":
-                            end_time = ((lobby.turntime + 1) // 5) * 5 + 3
+                            end_time = (lobby.turntime // 5 + (lobby.turntime % 5 >= 3)) * 5 + 3
                             lobby.events.append(
                                 Event(end_time, AttackeEingesetzt(attacke=erhalte_Schnell, owner=atk.owner,
                                                                   t_atk=atk.t_atk)))

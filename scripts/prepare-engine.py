@@ -31,6 +31,13 @@ assert "                if (not owner.is_monster) and (attacke not in lobby.clie
 completed = completed.replace("                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", "                e_atk.played_keywords = sorted(k.name for k in keys)\n                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", 1)
 assert "                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)" in completed
 completed = completed.replace("                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", "                                        e_atk.played_keywords = sorted(k.name for k in keys)\n                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", 1)
+# Reveal ability targets by identity and schedule Schnell only at a future End I.
+assert "        if a == lobby.clients[lobby.priority].spieler:\n            if b not in lobby.clients[lobby.priority - 1].spieler.atk_known:\n                lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)" in completed
+completed = completed.replace("        if a == lobby.clients[lobby.priority].spieler:\n            if b not in lobby.clients[lobby.priority - 1].spieler.atk_known:\n                lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)", "        known = lobby.clients[1 - a.spieler_id].spieler.atk_known\n        if not any(item is b for item in known):\n            known.append(b)", 1)
+assert "end_time = ((lobby.turntime + 1) // 5) * 5 + 3" in completed
+completed = completed.replace("end_time = ((lobby.turntime + 1) // 5) * 5 + 3", "end_time = (lobby.turntime // 5 + (lobby.turntime % 5 >= 3)) * 5 + 3", 1)
+assert "Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell" in completed
+completed = completed.replace("Bevor dem Zugende: verleihe einer deiner Attacken bis zum Zugende Schnell", "Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.", 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 
@@ -73,6 +80,6 @@ eng = importlib.util.module_from_spec(spec); sys.modules['engine'] = eng; spec.l
 catalog = []
 for key, value in vars(eng).items():
     if isinstance(value, eng.Attacke) and value.type in (0,1):
-        catalog.append(dict(key=key,name=value.name,text=value.text,type=value.type,targets=value.targets,keywords=[k.name for k in value.keywords]))
+        catalog.append(dict(key=key,name=value.name,text="Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell." if key == 'Schnell_Atk' else value.text,type=value.type,targets=value.targets,keywords=[k.name for k in value.keywords]))
 (root / 'public/catalog.json').write_text(json.dumps(catalog,ensure_ascii=False))
 print(f'Prepared {len(catalog)} abilities; original engine untouched.')

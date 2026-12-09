@@ -48,6 +48,12 @@ class Client:
         char = resolve_char(result['char'])
         ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
         if ab is None: raise ValueError('That ability is no longer available.')
+        if char.spieler_id != self.pid and not char.is_monster and not any(item is ab for item in game.clients[self.pid].spieler.atk_known):
+            raise ValueError('That ability is not revealed.')
+        known = game.clients[1 - char.spieler_id].spieler.atk_known
+        if not any(item is ab for item in known):
+            known.append(ab)
+        announce(game.clients[self.pid].spieler.name+' targets '+label(char)+' · '+ab.attacke.name+'.')
         return char,ab
     async def getstacktarget(self):
         idx = int(await self.choose('stack'))
@@ -88,7 +94,7 @@ def member(char,pid,index=None,viewer=0):
     st=char.stats
     own=pid==viewer
     known=game.clients[viewer].spieler.atk_known
-    shown=st.attacken if own or game.phase==3 or char.is_monster else [a for a in st.attacken if a in known]
+    shown=st.attacken if own or game.phase==3 or char.is_monster else [a for a in st.attacken if any(item is a for item in known)]
     return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
         visual_id=id(char) if char.is_monster else None,
         name=('Monster '+str(index+1)) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
@@ -123,7 +129,9 @@ def snapshot(viewer=0):
         own_picks=picks.get(viewer,{}),bid_ready=[p in payments for p in (0,1)],
         rematches=list(rematches),events=len(game.events),
         stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
-                    owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type,
+                    owner_label=label(a.owner),target=label(a.t_1),
+                     target_ability=a.t_atk.attacke.name if a.t_atk is not None else None,
+                     status=a.ausgeführt,type=a.attacke.type,
                     source_id=id(a.owner) if a.owner.is_monster else None,
                     keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
                for i,a in enumerate(game.stack.attacken)])
