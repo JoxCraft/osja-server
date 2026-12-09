@@ -8,7 +8,7 @@ function verifyComps(source,catalog,builds) {
  const end=source.indexOf("let previewCard",start);
  assert(start>=0&&end>start,"Composition code missing");
  const nodes=new Map(),storage=new Map(),calls=[],listeners={};
- const element=()=>({value:'',checked:false,innerHTML:'',textContent:'',dataset:{},open:false,select(){}});
+ const element=()=>({value:'',checked:false,innerHTML:'',textContent:'',dataset:{},open:false,select(){},setAttribute(name,value){this[name]=String(value);}});
  const $=s=>{if(!nodes.has(s))nodes.set(s,element());return nodes.get(s);};
  const $$=s=>{
    const attr=s.slice(1,-1), pool=s==='[data-build-key]'?$('#build-editor-options').innerHTML:$('#comps-view').innerHTML;
@@ -27,8 +27,14 @@ function verifyComps(source,catalog,builds) {
  assert(typeof $('#new-build').onclick==='function','New build handler missing');
  assert(typeof $('#import-build').onclick==='function','Import handler missing');
  assert(listeners['[data-favorite]'].length===builds.length,'Favorite handlers missing');
- listeners['[data-favorite]'][0].onclick({preventDefault(){},stopPropagation(){}});
+ const firstStar=listeners['[data-favorite]'][0],previousMarkup=$('#comps-view').innerHTML;
+ firstStar.onclick({preventDefault(){},stopPropagation(){}});
  assert(api.isFavorite(builds[0],false),'Favorite not saved');
+ assert(firstStar['aria-pressed']==='true'&&firstStar.className==='favorite-build starred','Selected visual state missing');
+ assert(firstStar===listeners['[data-favorite]'][0]&&$('#comps-view').innerHTML===previousMarkup,'Favorite redraws entire composition page');
+ firstStar.onclick({preventDefault(){},stopPropagation(){}});
+ assert(!api.isFavorite(builds[0],false)&&firstStar['aria-pressed']==='false','Unfavorite failed');
+ firstStar.onclick({preventDefault(){},stopPropagation(){}});
  api.deckBuildTools();
  assert($('#deck-build-tools').innerHTML.includes(escape(builds[0].name)),'Favorite not available in fight');
  assert(!$('#deck-build-tools').innerHTML.includes(escape(builds[1].name)),'Nonfavorite available in fight');

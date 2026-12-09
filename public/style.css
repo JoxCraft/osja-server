@@ -140,3 +140,24 @@ dialog[data-kind="target"]{max-height:calc(100dvh - 24px);overflow:hidden}dialog
 .fighter-oracle .casting-arm,.fighter-nomad .casting-arm,.fighter-flint .casting-arm,.fighter-nyx .casting-arm{transform-box:view-box}.fighter-sprite.casting .fighter-oracle .casting-arm{animation:oracleCast .65s ease-out}.fighter-sprite.casting .fighter-nomad .casting-arm{animation:nomadCast .65s ease-out}.fighter-sprite.casting .fighter-flint .casting-arm{animation:flintCast .65s ease-out}.fighter-sprite.casting .fighter-nyx .casting-arm{animation:nyxCast .65s ease-out}.nyx-book{animation:orbFloat 2.4s ease-in-out infinite}
 @keyframes oracleCast{0%,100%{transform:none}30%{transform:rotate(-18deg)}55%{transform:rotate(12deg)}}@keyframes nomadCast{0%,100%{transform:none}25%{transform:rotate(-42deg)}55%{transform:rotate(35deg) translateX(4px)}}@keyframes flintCast{0%,100%{transform:none}25%{transform:translateX(-11px)}50%{transform:translateX(19px) rotate(-8deg)}}@keyframes nyxCast{0%,100%{transform:none}25%{transform:rotate(-12deg)}55%{transform:translate(5px,-8px) rotate(12deg)}}
 @media(prefers-reduced-motion:reduce){.nyx-book{animation:none}}
+
+/* Favorites: a stable, separate control with clear interaction states. */
+.build>summary{gap:9px;padding:10px 12px;min-height:54px}
+.build>summary strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.build>summary:after{flex:0 0 16px;text-align:center;margin-left:0;line-height:1;font-size:17px}
+@media(hover:hover){.build>summary:hover{background:#292d39}}
+.favorite-build{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid transparent;background:transparent;color:#a6a8b5;cursor:pointer;transition:background .12s,border-color .12s,color .12s,transform .12s}
+.favorite-build svg{width:21px;height:21px;fill:transparent;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;transition:fill .12s,transform .12s}
+.favorite-build.starred{color:#e8c98d}
+.favorite-build.starred svg{fill:#e8c98d}
+@media(hover:hover){.favorite-build:hover{color:#f3d9a1;background:#3c3742;border-color:#85704e}.favorite-build:hover svg{transform:scale(1.13)}.favorite-build.starred:hover svg{fill:#f6dfa9}}
+.favorite-build:active{transform:scale(.91)}
+.favorite-build:focus-visible{outline:2px solid #e8c98d;outline-offset:2px;background:#3c3742}
+.fighter-vesper .casting-arm{transform-box:view-box}
+.fighter-sprite.casting .fighter-vesper .casting-arm{animation:vesperCast .65s ease-out}
+.vesper-blades{animation:vesperFloat 2.7s ease-in-out infinite}
+.fighter-sprite.casting .fighter-vesper .vesper-blades{animation:vesperBlades .65s ease-out}
+@keyframes vesperCast{0%,100%{transform:none}22%{transform:translate(-9px,5px) rotate(15deg)}48%{transform:translate(12px,-3px) rotate(-17deg)}}
+@keyframes vesperFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes vesperBlades{0%,100%{transform:none;opacity:1}50%{transform:translate(12px,12px) rotate(13deg);opacity:.7}}
+@media(prefers-reduced-motion:reduce){.favorite-build,.favorite-build svg{transition:none}.vesper-blades{animation:none}}
