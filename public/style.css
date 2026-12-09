@@ -80,3 +80,25 @@ dialog{max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);overflow:auto
 @media(max-width:700px){.rail-nav{gap:2px}.rail-item{padding-inline:6px;white-space:nowrap}.rail-item svg{width:12px;height:12px}}
 @media(max-width:420px){.rail{padding-inline:5px;gap:4px}.rail-item{padding:7px 5px;font-size:10px}.rail-item svg{display:none}.brand-mark{width:20px;height:20px}.brand-mark svg{width:20px;height:20px}}
 @media(prefers-reduced-motion:reduce){.aether-orb{animation:none}}
+
+dialog{margin:auto;box-sizing:border-box;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto}
+dialog[data-kind="target"]{width:min(640px,calc(100vw - 24px))}
+dialog[data-kind="target"] .modal-header{position:sticky;top:0;z-index:4;padding:16px;background:#212530;border-bottom:1px solid #414656}
+dialog[data-kind="target"] .modal-body{padding:14px 16px}
+.target-ability-list,.target-grid,.target-button,.target-button>div{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.target-ability-list .target-button{width:100%;height:auto;min-height:0;align-items:flex-start}
+.target-ability-list .target-button>div{flex:1}
+.target-ability-list .target-button svg{width:24px;height:24px}
+dialog[data-kind="target"] .modal-footer{position:sticky;bottom:0;background:#212530;padding:10px 0;margin-top:12px}
+.deck-bottom{bottom:0;margin:12px 0 0;padding:12px;background:#242735}
+.deck-flags{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 0 12px;font-size:12px;color:#ddd5c7}
+.deck-flags label{display:flex;align-items:center;gap:5px}.deck-flags input{accent-color:#dec18a}
+.bid-passives{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:15px}
+.bid-passives>div{border:1px solid #4b5062;padding:10px;display:grid;gap:5px;font-size:12px;overflow-wrap:anywhere}
+.bid-passives details summary{cursor:pointer;color:#e5c98d}.bid-passives p{font-size:11px;line-height:1.4;margin:5px 0}
+.disconnect-banner{padding:8px 12px;background:#50323a;color:#ffddd2;border:1px solid #a76565;font-size:13px;text-align:center;margin:0 0 8px}
+.disconnect-banner[hidden]{display:none}
+#modal-disconnect{position:sticky;top:0;z-index:6;margin:0}
+.favorite-build{border:0;background:transparent;color:#a6a8b5;font-size:22px;cursor:pointer;padding:0 6px;line-height:1}
+.favorite-build.starred{color:#e8c98d}
+@media(max-width:420px){.bid-passives{grid-template-columns:1fr}.target-grid{grid-template-columns:1fr}.deck-flags{gap:7px}.deck-bottom{flex-wrap:wrap}}

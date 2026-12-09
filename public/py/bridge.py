@@ -162,6 +162,11 @@ async def dispatch(pid,action,data=None):
         if len(base)!=limit or len(set(data.get('base',[])))!=limit: raise ValueError('Choose exactly '+str(limit)+' unique abilities.')
         if len(rgl)!=(3 if eng.Immer_vorbereitet in base else 0) or len(set(data.get('skirmishes',[])))!=len(rgl):
             raise ValueError('Immer vorbereitet requires exactly 3 unique skirmishes.')
+        flags=data.get('flags')
+        if isinstance(flags,dict):
+            player.stop_start=bool(flags.get('start'))
+            player.stop_end=bool(flags.get('end'))
+            player.stop_react=bool(flags.get('react'))
         picks[pid]=dict(base=data.get('base',[]),skirmishes=data.get('skirmishes',[]),complete=True)
         if all(picks.get(p,{}).get('complete') for p in (0,1)):
             lists=[[getattr(eng,k) for k in picks[p]['base']+picks[p]['skirmishes']] for p in (0,1)]
