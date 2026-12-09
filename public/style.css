@@ -182,7 +182,7 @@ dialog[data-kind="target"]{max-height:calc(100dvh - 24px);overflow:hidden}dialog
 #turn-label:empty{display:none}
 #turn-label.your-turn{color:#c4e7c7;border-color:#699575;background:#273a34}
 #turn-label.opponent-turn{color:#ffc7bd;border-color:#976267;background:#412f39}
-.hero.active-turn .hp-track{outline:2px solid #d5bd85;outline-offset:2px}
+.hero.friend.active-turn .hp-track{outline:2px solid #d5bd85;outline-offset:2px}
 #priority-pill.own-priority{border-color:#9b895f;color:#f0d7a1}
 @media(max-width:700px){#turn-label{font-size:10px;padding:4px 6px}.arena-top{gap:6px;flex-wrap:wrap}.card-counters{gap:3px;font-size:10px}.card-counters>span{padding:2px 3px}}
 
