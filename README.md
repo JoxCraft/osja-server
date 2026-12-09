@@ -2,7 +2,13 @@
 
 A complete, self-hostable two-player game with a dark arena, custom illustrated ability cards, private room codes, loadout building, health bidding, reaction targeting, a practice opponent and an in-game rules guide.
 
-## Deploy from GitHub
+## Your existing Cloudflare Pages site
+
+This repository is connected to the Cloudflare Pages project `osja-server`. Pushing `main` deploys the complete game to that existing project. Keep the output directory at the repository root. The committed `_worker.js` serves the interface and the room authentication endpoints, so the existing buildless Pages setup can continue to work.
+
+After changing source files or the Ably key, run `npm run build` and commit the regenerated `_worker.js` along with your changes. The supplied key is used by this server entry point; a Cloudflare `ABLY_API_KEY` environment variable can override it. The game browser receives only room-scoped tokens.
+
+## Optional separate Cloudflare Worker
 
 In Cloudflare, create a Worker and connect this repository. Use these build settings:
 
@@ -15,7 +21,7 @@ In Cloudflare, create a Worker and connect this repository. Use these build sett
 | Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
 
-The Worker name must match `name` in `wrangler.jsonc`. Cloudflare builds the generated Worker from source, so no prebuilt `dist` folder needs to be committed. If your current Cloudflare project is Pages, create a Worker connected to this repository to run the room authentication endpoints.
+The Worker name must match `name` in `wrangler.jsonc`. Cloudflare builds the generated Worker from source, so no prebuilt `dist` folder needs to be committed. The existing Pages deployment also supports the room endpoints through `_worker.js`.
 
 ## Deploy from your computer
 
@@ -30,7 +36,7 @@ Wrangler may ask to install its command-line package on first use. Follow its Cl
 
 **Your supplied Ably key is already included in `wrangler.jsonc`, under `vars.ABLY_API_KEY`, as you requested.** It is passed to the Cloudflare Worker. Change that one value if you want to use another Ably key. No separate secret setup is required, and the browser receives short-lived room credentials.
 
-Deploy this package as a **Cloudflare Worker**. The Worker serves the website and its `/api/room` and `/api/token` endpoints. No database or paid hosting integration is required by the code. Your own Cloudflare and Ably account limits still apply.
+Both the existing **Cloudflare Pages** deployment and a standalone **Cloudflare Worker** serve the website and its `/api/room` and `/api/token` endpoints. No database or paid hosting integration is required by the code. Your own Cloudflare and Ably account limits still apply.
 
 ## Play
 
@@ -72,7 +78,7 @@ npm run generate:engine
 npm test
 ```
 
-The test suite has 28 checks covering original engine identity, existing effects, counter timing, damage modifiers, both finished abilities, hidden snapshots, checkpoint identity, request signing and guest permissions. Browser testing also covered practice attacks, target selection and counter resolution. A live two-player match has not been browser-verified on your own Cloudflare account.
+The test suite covers original engine identity, existing effects, counter timing, damage modifiers, both finished abilities, hidden snapshots, checkpoint identity, request signing, guest permissions and the Pages deployment adapter. Browser testing also covered practice attacks, target selection and counter resolution.
 
 You can optionally run `node scripts/check-ably.mjs` to verify that the configured key can issue room credentials.
 
@@ -80,6 +86,8 @@ You can optionally run `node scripts/check-ably.mjs` to verify that the configur
 
 - `public/`: browser UI, illustrations, rules and Python engine.
 - `worker/index.js`: Cloudflare routes and Ably authentication.
+- `_worker.js`: generated and committed entry point for the existing Cloudflare Pages site.
+- `_routes.json`: routes the game and API through the Pages entry point.
 - `wrangler.jsonc`: your Worker name and Ably configuration.
 - `scripts/build.mjs`: packages all assets into one deployable Worker module.
 - `dist/server/index.js`: generated Worker, created automatically when building or deploying.

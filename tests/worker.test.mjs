@@ -36,3 +36,17 @@ test('built Worker serves playable assets and has no historical embedded key',as
   assert.equal((await worker.fetch(new Request('https://osja.test/missing'),{})).status,404);
   assert.equal(source.includes('const ABLY_API_KEY ='),false);
 });
+test('Pages entry point serves the game, signs room credentials, and hides deployment files',async()=>{
+  const source=readFileSync('_worker.js','utf8');
+  const pages=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default;
+  const status=await pages.fetch(new Request('https://osja.test/api/status'),{});
+  assert.deepEqual(await status.json(),{online:true});
+  const room=await pages.fetch(req('/api/room',{action:'create',name:'Pages test'}),{});
+  assert.equal(room.status,200);const session=await room.json();
+  const token=await pages.fetch(req('/api/token',{proof:session.proof}),{});
+  assert.equal(token.status,200);assert.equal((await token.json()).clientId,session.id);
+  for(const path of ['/','/app.js','/py/engine.py','/rules.html'])assert.equal((await pages.fetch(new Request('https://osja.test'+path),{})).status,200,path);
+  for(const path of ['/wrangler.jsonc','/_worker.js','/worker/index.js'])assert.equal((await pages.fetch(new Request('https://osja.test'+path),{})).status,404,path);
+  const routes=JSON.parse(readFileSync('_routes.json','utf8'));
+  assert.deepEqual(routes,{version:1,include:['/*'],exclude:[]});
+});
