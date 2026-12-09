@@ -57,7 +57,7 @@ const descriptions={
  'Verrat':'Deal 80 damage.',
  'Vorbereitung':'Add 30 damage to your next damage calculation.',
  'Wachsames Auge':'Reveal the opposing loadout. Block one opposing ability for two turns.',
- 'Waffen weg!':'Reveal the opposing loadout. Spend one use of limited abilities and restart Super cooldowns.',
+ 'Waffen weg!':"Reveal all of your opponent's abilities. Remove one use from each of their limited-use abilities and put all their Super abilities on cooldown.",
  'Wand':'Summon a 0 / 50 wall with Taunt.',
  'Wut':'Add 20 damage to your next damage calculation.',
  'Zauberkunststück':'Replace this pick with three reusable secret abilities. Preview their secrets each own turn.',
