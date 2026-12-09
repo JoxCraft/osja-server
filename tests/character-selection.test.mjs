@@ -20,3 +20,27 @@ test('character clicks resolve both mages and monsters from either perspective',
   assert.equal(hit(element(null),viewer),null);
  }
 });
+
+test('the resolved board releases a guest target prompt independently of a local action',async()=>{
+ const createHandler=new Function('S','chooseUI','roomChannel','renderState','setConnection','guestWaitTimer',
+  source.slice(source.indexOf('async function handlePacket('),source.indexOf('function openWaiting('))+'\nreturn handlePacket;');
+ for(const busy of [false,true]){
+  for(const cancelled of [false,true]){
+   const S={isHost:false,hostId:'host-test',busy,guestChoicePending:false};
+   const sent=[],rendered=[];
+   const handle=createHandler(S,async()=>{
+    if(cancelled)throw new Error('Ability cancelled');
+    return {pid:1,kind:'monster',index:0};
+   },{publish:async(type,body)=>sent.push({type,body})},
+   state=>rendered.push({state,busy:S.busy,pending:S.guestChoicePending}),()=>{},null);
+   const packet=data=>handle({clientId:'host-test',data});
+   const choosing={phase:2},resolved={phase:2,priority:1};
+   await packet({type:'choose',id:'target',kind:'character',state:choosing});
+   assert.deepEqual(sent,[{type:'answer',body:{id:'target',
+    ...(cancelled?{cancelled:true}:{result:{pid:1,kind:'monster',index:0}})}}]);
+   assert.equal(S.guestChoicePending,true);
+   await packet({type:'state',state:resolved});
+   assert.deepEqual(rendered,[{state:choosing,busy,pending:true},{state:resolved,busy,pending:false}]);
+  }
+ }
+});

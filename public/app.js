@@ -6,9 +6,10 @@ const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nameOf=a=>a.name.replace(' (WIP)','').replace(/^Zauberkunst(?:st)?ück - Teil /,'Zauberkunststück - Part ');
-const S={state:null,catalog:[],view:'arena',busy:false,engineReady:false,isOnline:false,isHost:false,session:null,guest:null,hostId:null,onlinePeer:false,gameStarted:false,selectedChar:{pid:0,kind:'player'},mode:'completed',name:localStorage.getItem('osja-name')||'You',libraryFilter:'all',librarySearch:'',sound:localStorage.getItem('osja-sound')==='on',picks:new Set(),skirmishes:new Set(),modalType:null};
+const S={state:null,catalog:[],view:'arena',busy:false,guestChoicePending:false,engineReady:false,isOnline:false,isHost:false,session:null,guest:null,hostId:null,onlinePeer:false,gameStarted:false,selectedChar:{pid:0,kind:'player'},mode:'completed',name:localStorage.getItem('osja-name')||'You',libraryFilter:'all',librarySearch:'',sound:localStorage.getItem('osja-sound')==='on',picks:new Set(),skirmishes:new Set(),modalType:null};
 let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,privateChannel=null,hostQueue=Promise.resolve(),botRunning=false,choiceCounter=0,toastTimer,autoScreen=null,guestWaitTimer;
 const pendingRPC=new Map(),seenRPC=new Map();
+const duelBusy=()=>S.busy||S.guestChoicePending;
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
  'Alles oder nichts':'Remove one of the caster’s abilities (no limited-use or Super keyword). Choose its targets now; resolve it twice after the next opposing turn.',
@@ -108,7 +109,7 @@ function abilityCounters(a,context){
 }
 function card(a,context='hand',i=0){
   const keys=a.keywords||[],chosen=(a.type===1?S.skirmishes:S.picks).has(a.key),passive=keys.includes('Passiv');
-  const playable=context==='hand'&&a.available&&!S.busy&&(!S.isOnline||S.onlinePeer);
+  const playable=context==='hand'&&a.available&&!duelBusy()&&(!S.isOnline||S.onlinePeer);
   const counters=abilityCounters(a,context);
   const status=passive?'Always active':a.available?'Ready to play':a.limit&&a.used>=a.limit?'Uses spent':'Timing / cooldown';
   return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${counters.overlay?'cooldown-locked':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" data-preview-status="${escape(counters.status)}" aria-label="${escape(nameOf(a))}${counters.status?', '+escape(counters.status):''}${context==='deck'?(chosen?', selected':', select ability'):''}">
@@ -227,7 +228,7 @@ function renderState(state){
   else if(state.phase===1){title=state.bid_ready[state.viewer]?'Waiting for opponent':'Opening bid';detail='';}
   else if(state.phase===3){title=state.winner==='Tie'?'Draw':state.winner===me.name?'Victory':'Defeat';detail='';}
   else if(S.isOnline&&!S.onlinePeer){title='Opponent disconnected';detail='Waiting for reconnect';}
-  else if(S.busy){title='Resolving';detail='';}
+  else if(duelBusy()){title='Resolving';detail='';}
   else if(state.reaction){title=mine?'Your reaction':'Opponent reacting';detail='';}
   else{title=mine?'Your priority':enemy.name+' has priority';detail='';}
   $('#prompt-title').textContent=title;$('#prompt-detail').textContent=detail;
@@ -240,7 +241,7 @@ function renderState(state){
   $('#reaction-indicator').classList.toggle('hidden',!state.reaction);
   renderHand(state);
   renderHeldSecrets([me,...me.monsters]);
-  $('#pass-button').disabled=S.busy||!ready||!mine||(S.isOnline&&!S.onlinePeer);
+  $('#pass-button').disabled=duelBusy()||!ready||!mine||(S.isOnline&&!S.onlinePeer);
   $('#pass-button').innerHTML=icon('pass')+(state.reaction?'Resolve stack':'Pass priority')+'<span class="keyboard-key">Space</span>';
   for(const f of ['start','end','react'])$('#flag-'+f).checked=!!me.flags[f];
   const pending=state.stack.filter(a=>a.status===0);$('#stack-count').textContent=pending.length;const previously=old?.stack.filter(a=>a.status===0).length||0;updateStackDrawer(pending.length,previously,$('#stack-drawer'),$('#match-drawer'));$('#stack-drawer').classList.toggle('pending',pending.length>0);fitDrawers();
@@ -249,10 +250,10 @@ function renderState(state){
   $('#stack-list').innerHTML=state.stack.length?state.stack.slice(-30).reverse().map(a=>'<details class="stack-item '+(a.owner!==state.viewer?'enemy-item':'')+'" data-stack-detail="'+a.index+'" '+(expanded.has(String(a.index))?'open':'')+'><summary><span class="stack-status">'+(a.status===0?'Pending':a.status===2?'Countered':'Resolved')+'</span><strong>'+escape(a.name.replace(' (WIP)',''))+'</strong><span>'+escape(a.owner_label)+(stackTarget(a)?' → '+escape(stackTarget(a)):'')+'</span></summary><p>'+escape(stackText(a))+'</p>'+previewKeywords(stackKeywords(a))+'</details>').join(''):'<p class="empty-stack">Empty</p>';
   const log=$('#battle-log'),atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.innerHTML=state.log.map(t=>'<div class="log-entry">'+escape(t)+'</div>').join('');if(atBottom||state.log.length!==old?.log?.length)log.scrollTop=log.scrollHeight;
   $('#draw-button').textContent=state.draw_offer===state.viewer?'Withdraw draw':state.draw_offer!=null?'Accept draw':'Offer draw';
-  $('#draw-button').disabled=S.busy||!ready;$('#resign-button').disabled=S.busy||state.phase===3;
+  $('#draw-button').disabled=duelBusy()||!ready;$('#resign-button').disabled=duelBusy()||state.phase===3;
   if(S.isOnline){$('#room-code').classList.remove('hidden');$('#room-code').textContent=S.session.room;}else $('#room-code').classList.add('hidden');
   const screenKey=state.phase+':'+(state.picks_ready?.[state.viewer]?'1':'0')+':'+(state.bid_ready?.[state.viewer]?'1':'0');
-  if(autoScreen!==screenKey&&!S.busy){autoScreen=screenKey;if(state.phase===0&&!state.picks_ready[state.viewer])openDeck();else if(state.phase===1&&!state.bid_ready[state.viewer])openBid();else if(state.phase===3)openResult();else if(['deck','bid','waiting','result'].includes(S.modalType))closeModal();}
+  if(autoScreen!==screenKey&&!duelBusy()){autoScreen=screenKey;if(state.phase===0&&!state.picks_ready[state.viewer])openDeck();else if(state.phase===1&&!state.bid_ready[state.viewer])openBid();else if(state.phase===3)openResult();else if(['deck','bid','waiting','result'].includes(S.modalType))closeModal();}
 }
 const SECRET_REFERENCE=[["Before damage","Before an opposing ability deals damage to you.","Deal 100 damage to a chosen character."],["No damage · attack","At the end of the opponent's turn if you took no ability damage during it.","Deal 100 damage to a chosen character."],["After damage · heal","After taking damage from an opposing ability.","Heal a chosen character for 100 HP."],["No damage · heal","At the end of the opponent's turn if you took no ability damage during it.","Heal a chosen character for 100 HP."],["After damage · summon","After taking damage from an opposing ability.","Summon a 50/50 monster."],["No damage · summon","At the end of the opponent's turn if you took no ability damage during it.","Summon a 50/50 monster."],["Damage prevention","When an opposing ability would deal modifiable damage to you.","Prevent up to 150 of that damage."],["New secret","At the start of your turn.","Gain a random secret."],["Lethal protection","When an opposing ability would deal lethal damage to you.","Prevent that damage."],["Redirection","When an opposing ability would damage you.","Redirect that damage to a chosen character."]].map(([name,trigger,effect],i)=>({number:i+1,name,trigger,effect}));
 function secretReference(query=''){const q=query.trim().toLowerCase(),list=SECRET_REFERENCE.filter(s=>[s.number,s.name,s.trigger,s.effect,'secret geheimnis'].join(' ').toLowerCase().includes(q));return list.length?'<div class="secret-reference">'+list.map(s=>'<article class="secret-entry"><span class="secret-number">'+s.number+'</span><div><h3>'+escape(s.name)+'</h3><p class="secret-trigger">'+escape(s.trigger)+'</p><p>'+escape(s.effect)+'</p></div></article>').join('')+'</div>':'<p class="no-results">No secrets match your search.</p>';}
@@ -572,7 +573,7 @@ async function executeHost(pid,action,data={}){
   finally{S.busy=false;if(S.state)renderState(S.state);}
 }
 async function perform(action,data={}){
-  if(S.busy)return;S.busy=true;if(S.state)renderState(S.state);
+  if(duelBusy())return;S.busy=true;if(S.state)renderState(S.state);
   try{
     if(S.isOnline&&!S.isHost){
       if(!S.onlinePeer)throw new Error('The host is reconnecting. Your duel will resume.');
@@ -617,7 +618,7 @@ function openOnline(action='browse',code=''){if(S.isOnline){openWaiting();return
 async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});const body=await r.json();if(!r.ok)throw new Error(body.error||'Room service unavailable');return body;}
 function whisper(packet,id=S.guest?.id){if(!id)return Promise.resolve();return realtime.channels.get('osja:'+S.session.room+':'+id).publish('packet',packet);}
 async function connectOnline(session,resuming=false){
-  S.isOnline=true;S.isHost=session.role==='host';S.session=session;S.mode=session.mode;S.guest=null;S.gameStarted=false;S.onlinePeer=false;S.busy=false;autoScreen=null;S.hostId=S.isHost?session.id:null;
+  S.isOnline=true;S.isHost=session.role==='host';S.session=session;S.mode=session.mode;S.guest=null;S.gameStarted=false;S.onlinePeer=false;S.busy=false;S.guestChoicePending=false;autoScreen=null;S.hostId=S.isHost?session.id:null;
   sessionStorage.setItem('osja-session',JSON.stringify(session));setConnection('Connecting to room');showView('arena');
   await loadScript('https://cdn.ably.com/lib/ably.min-2.js');
   realtime?.close();realtime=new Ably.Realtime({clientId:session.id,authCallback:(_,cb)=>post('/api/token',{proof:session.proof}).then(t=>cb(null,t),e=>cb(e,null))});
@@ -666,9 +667,20 @@ async function handlePacket(message){
   if(S.hostId&&S.hostId!==message.clientId)return;
   const packet=message.data;
   if(packet.type==='welcome'){S.hostId=message.clientId;S.mode=packet.mode;S.peerMage=validMage(packet.mage);S.onlinePeer=true;setConnection('Friend connected');}
-  else if(packet.type==='state'){clearTimeout(guestWaitTimer);S.hostId=message.clientId;S.onlinePeer=true;S.gameStarted=true;renderState(packet.state);setConnection('Friend connected');}
+  else if(packet.type==='state'){
+    clearTimeout(guestWaitTimer);
+    S.hostId=message.clientId;S.onlinePeer=true;S.gameStarted=true;S.guestChoicePending=false;
+    renderState(packet.state);setConnection('Friend connected');
+  }
   else if(packet.type==='ack'){const req=pendingRPC.get(packet.id);if(!req)return;clearTimeout(req.timer);pendingRPC.delete(packet.id);packet.ok?req.resolve():req.reject(new Error(packet.error));}
-  else if(packet.type==='choose'){S.gameStarted=true;S.busy=false;renderState(packet.state);try{const result=await chooseUI(packet.kind,packet.state);S.busy=true;renderState(S.state);await roomChannel.publish('answer',{id:packet.id,result});}catch{await roomChannel.publish('answer',{id:packet.id,cancelled:true});}}
+  else if(packet.type==='choose'){
+    S.gameStarted=true;S.guestChoicePending=true;
+    renderState(packet.state);
+    let answer;
+    try{answer={result:await chooseUI(packet.kind,packet.state)};}
+    catch{answer={cancelled:true};}
+    await roomChannel.publish('answer',{id:packet.id,...answer});
+  }
   else if(packet.type==='error'){toast(packet.message);closeModal();}
 }
 function openWaiting(){const host=S.isHost;openModal('waiting',modalHeader(S.gameStarted?'Room':host?'Waiting for opponent':'Joining room')+'<div class="modal-body"><div class="waiting-code">'+escape(S.session.room)+'</div><p class="waiting-message">'+(S.gameStarted?'':host?(S.session.publicRoom?'Public room · ':'Private room · ')+'Keep this tab open.':'Waiting for host')+'</p><div class="modal-footer"><button class="button secondary" id="leave-room">Leave room</button><button class="button primary" id="copy-invite">'+icon('copy')+'Copy invite</button>'+(S.gameStarted?'<button class="button secondary" data-close>Back to duel</button>':'')+'</div></div>');$('#copy-invite').onclick=copyInvite;$('#leave-room').onclick=async()=>{await hideRoom();clearTimeout(guestWaitTimer);realtime?.close();realtime=null;S.isOnline=false;S.session=null;S.guest=null;S.gameStarted=false;S.onlinePeer=false;S.state=null;S.picks.clear();S.skirmishes.clear();autoScreen=null;sessionStorage.removeItem('osja-session');sessionStorage.removeItem('osja-checkpoint');closeModal();renderIdle();openOnline();};}
@@ -694,7 +706,7 @@ function renderDeck(){
   $('#deck-counter').textContent=S.picks.size+' / '+max+(needSkirmishes?' · '+S.skirmishes.size+' / 3':'');
   $('#deck-slots').innerHTML=Array.from({length:max},(_,i)=>'<span class="deck-slot '+(i<S.picks.size?'filled':'')+'">'+(i<S.picks.size?'✧':'')+'</span>').join('');
   $('#deck-note').textContent=S.picks.size>max?'Remove '+(S.picks.size-max)+' core abilities to continue.':needSkirmishes?'Select 3 skirmishes.':S.picks.has('Verführerisches_Angebot')?'400 starting HP.':'';
-  $('#lock-deck').disabled=S.picks.size!==max||(needSkirmishes&&S.skirmishes.size!==3)||S.busy;
+  $('#lock-deck').disabled=S.picks.size!==max||(needSkirmishes&&S.skirmishes.size!==3)||duelBusy();
 }
 function openBid(){
   if(!S.state||S.state.phase!==1||S.state.bid_ready[S.state.viewer])return;
@@ -717,7 +729,14 @@ document.addEventListener('click',e=>{
     const context=c.dataset.context;
     if(context==='deck'){const set=c.dataset.type==='1'?S.skirmishes:S.picks;if(set.has(c.dataset.key))set.delete(c.dataset.key);else{const max=c.dataset.type==='1'?3:S.picks.has('Verführerisches_Angebot')||c.dataset.key==='Verführerisches_Angebot'?6:4;if(set.size>=max){toast('Remove a selected ability before adding another.');return;}set.add(c.dataset.key);}renderDeck();}
     else if(context==='library')showDetail(S.catalog.find(a=>a.key===c.dataset.key));
-    else if(S.state){const owner=resolveSelection(S.state),a=owner?.attacks.find(a=>a.ab_id===Number(c.dataset.ab));if(context==='hand'&&owner.pid===S.state.viewer&&a?.available&&!S.busy&&(!S.isOnline||S.onlinePeer)){const {pid,kind,index}=S.selectedChar;perform('play',{char:{pid,kind,index},ab_id:a.ab_id});}else showDetail(a);}
+    else if(S.state){
+      const owner=resolveSelection(S.state),a=owner?.attacks.find(a=>a.ab_id===Number(c.dataset.ab));
+      if(context==='hand'&&owner.pid===S.state.viewer&&a?.available&&(!S.isOnline||S.onlinePeer)){
+        if(duelBusy())return;
+        const {pid,kind,index}=S.selectedChar;
+        perform('play',{char:{pid,kind,index},ab_id:a.ab_id});
+      }else showDetail(a);
+    }
   }
 });
 function characterHit(target,viewer){
@@ -739,9 +758,9 @@ $('#room-code').onclick=copyInvite;
 $('#library-search').oninput=e=>{S.librarySearch=e.target.value;renderLibrary();};$$('[data-filter]').forEach(b=>b.onclick=()=>{S.libraryFilter=b.dataset.filter;$$('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderLibrary();});
 for(const flag of ['start','end','react'])$('#flag-'+flag).onchange=()=>{const f={start:$('#flag-start').checked,end:$('#flag-end').checked,react:$('#flag-react').checked};saveFlags(f);if(S.state)perform('flags',f);};
 $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
-$('#resign-button').onclick=()=>{if(!S.state||S.busy)return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
+$('#resign-button').onclick=()=>{if(!S.state||duelBusy())return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{await connectOnline(JSON.parse(saved),true);return;}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
 boot();
