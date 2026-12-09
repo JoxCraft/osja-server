@@ -5,7 +5,7 @@ import {builds} from './comps.js';
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const nameOf=a=>a.name.replace(' (WIP)','').replace(/^Zauberkunsts?tück - Teil /,'Zauberkunststück - Part ');
+const nameOf=a=>a.name.replace(' (WIP)','').replace(/^Zauberkunst(?:st)?ück - Teil /,'Zauberkunststück - Part ');
 const S={state:null,catalog:[],view:'arena',busy:false,engineReady:false,isOnline:false,isHost:false,session:null,guest:null,hostId:null,onlinePeer:false,gameStarted:false,selectedChar:{pid:0,kind:'player'},mode:'completed',name:localStorage.getItem('osja-name')||'You',libraryFilter:'all',librarySearch:'',sound:localStorage.getItem('osja-sound')==='on',picks:new Set(),skirmishes:new Set(),modalType:null};
 let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,privateChannel=null,hostQueue=Promise.resolve(),botRunning=false,choiceCounter=0,toastTimer,autoScreen=null,guestWaitTimer;
 const pendingRPC=new Map(),seenRPC=new Map();
