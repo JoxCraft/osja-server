@@ -50,6 +50,7 @@ export async function api(request, env) {
     const capabilities = c.role==='host'
       ? {[prefix+'*']:['publish','subscribe','presence']}
       : {[prefix+'room']:['publish','subscribe','presence'],[prefix+c.id]:['subscribe']};
+    capabilities['osja:lobby']=c.role==='host'?['subscribe','presence']:['subscribe'];
     const token={keyName:secret.split(':')[0],ttl:3600000,capability:JSON.stringify(capabilities),clientId:c.id,timestamp:Date.now(),nonce:crypto.randomUUID().replace(/-/g,'')};
     const signText=[token.keyName,token.ttl,token.capability,token.clientId,token.timestamp,token.nonce,''].join('\n');
     token.mac=btoa(String.fromCharCode(...new Uint8Array(await mac(secret.split(':').slice(1).join(':'),signText))));
