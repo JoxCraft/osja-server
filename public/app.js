@@ -11,7 +11,7 @@ let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,pr
 const pendingRPC=new Map(),seenRPC=new Map();
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
- 'Alles oder nichts':'Remove one of the casting character’s abilities without a limited-use or Super keyword. Choose its targets when this resolves. It resolves twice after the next opposing turn’s End II, before the following Start I.',
+ 'Alles oder nichts':'Remove one of the caster’s abilities (no limited-use or Super keyword). Choose its targets now; resolve it twice after the next opposing turn.',
  'Alles wird gut!':'Bring two random monsters back from your graveyard.',
  'Bitte extra!':'Counter an Extra ability on the stack.',
  'Feuerkobold':'Summon a 0 / 50 monster. Deal 50 damage.',
