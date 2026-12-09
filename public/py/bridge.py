@@ -45,6 +45,8 @@ def effect_copy(attack):
     for number, secret in enumerate(eng.all_geheimnisse, 1):
         if attack.name == secret.attacke.name:
             return f'Secret {number}', SECRET_SUMMARIES[number - 1]
+    if attack.name in (eng.Zauberkunstück_Teil1.name, eng.Zauberkunstück_Teil2.name, eng.Zauberkunstück_Teil3.name):
+        return attack.name.replace('Zauberkunstück - Teil ', 'Zauberkunststück - Part '), 'Gain one of Secrets 1–7. Its current effect is known to the owner.'
     return EVENT_COPY.get(attack.name, (attack.name, attack.text))
 
 def engine_message(text):
@@ -187,15 +189,22 @@ def watch_lock_turns(owner, ab, keywords):
             watch_lock = max(1, (3 - elapsed - next_own_turn) // 2)
     return watch_lock
 
-def ability(owner,ab):
+def ability(owner,ab,own=False):
     keywords=set(ab.attacke.keywords)|set(ab.x_keywords)
     keys=list(dict.fromkeys(k.name for k in [*ab.attacke.keywords,*ab.x_keywords]))
     limits=[k.value for k in keywords if k.category==0]
     bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
-    return dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
+    result = dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
                 targets=ab.attacke.targets,used=ab.n_used,limit=min(limits)+bonus if limits else None,
                 cooldown=cooldown_cycles(owner,ab),watch_lock=watch_lock_turns(owner,ab,keywords),
-                available=available(owner,ab),extra_info=ab.attacke.extra_info)
+                available=available(owner,ab))
+    if ab.attacke.name in (eng.Zauberkunstück_Teil1.name, eng.Zauberkunstück_Teil2.name, eng.Zauberkunstück_Teil3.name):
+        if own and game.phase == 2 and 0 <= ab.attacke.extra_info < 7:
+            index = ab.attacke.extra_info
+            result['secret_preview'] = dict(number=index+1, description=SECRET_SUMMARIES[index])
+    else:
+        result['extra_info'] = ab.attacke.extra_info
+    return result
 
 def member(char,pid,index=None,viewer=0):
     st=char.stats
@@ -208,7 +217,7 @@ def member(char,pid,index=None,viewer=0):
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
         secret_count=len(st.geheimnisse),secrets=[effect_copy(s.attacke)[1] for s in st.geheimnisse] if own else [],
-        attacks=[ability(char,a) for a in shown],attack_count=len(st.attacken),
+        attacks=[ability(char,a,own) for a in shown],attack_count=len(st.attacken),
         used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,
         graveyard=len(char.gy) if not char.is_monster else 0)
 
