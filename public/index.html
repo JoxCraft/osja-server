@@ -16,7 +16,7 @@
     <div class="rail-nav">
       <button class="rail-item active" data-nav="arena" title="Arena" aria-label="Arena"><span data-icon="swords"></span><span>Arena</span></button>
       <button class="rail-item" data-nav="abilities" title="Abilities" aria-label="Abilities"><span data-icon="cards"></span><span>Abilities</span></button>
-      <button class="rail-item" data-nav="comps" title="Compositions" aria-label="Compositions"><span data-icon="cards"></span><span>Comps</span></button><button class="rail-item" data-nav="rules" title="Beginner guide" aria-label="How to play"><span data-icon="book"></span><span>Guide</span></button>
+      <button class="rail-item" data-nav="comps" title="Compositions" aria-label="Compositions"><span data-icon="cards"></span><span>Comps</span></button><button class="rail-item" data-nav="rules" title="Rules" aria-label="Rules"><span data-icon="book"></span><span>Rules</span></button><button class="rail-item" data-nav="categories" title="Categories" aria-label="Categories"><span data-icon="cards"></span><span>Categories</span></button>
     </div>
     
     
@@ -46,7 +46,7 @@
             <details id="match-drawer" class="battle-drawer match-drawer"><summary>Match</summary><div class="drawer-panel">
              <section class="windows-panel"><h2>Reaction windows</h2><label class="switch-row"><span>Turn start</span><input type="checkbox" id="flag-start"><span class="switch"></span></label><label class="switch-row"><span>Turn end</span><input type="checkbox" id="flag-end"><span class="switch"></span></label><label class="switch-row"><span>Opponent’s ability</span><input type="checkbox" id="flag-react" checked><span class="switch"></span></label></section>
              <details class="log-drawer"><summary>Battle log</summary><div id="battle-log" role="log" aria-live="polite"></div></details>
-             <div class="match-actions"><button class="text-button" id="draw-button">Offer draw</button><button class="text-button" id="resign-button">Concede</button><button class="text-button" id="quick-rules">Guide</button></div>
+             <div class="match-actions"><button class="text-button" id="draw-button">Offer draw</button><button class="text-button" id="resign-button">Concede</button><button class="text-button" id="quick-rules">Rules</button></div>
             </div></details>
           </aside>
             <div class="phase-strip" aria-label="Turn timing"><span class="phase-strip-label">TIMING</span><div id="phase-steps"></div><span id="reaction-indicator" class="reaction-indicator hidden">REACTION</span></div>
@@ -58,7 +58,7 @@
         
       </section>
       <section id="abilities-view" class="view hidden"><div class="page-heading"><div><h1>Abilities</h1></div><span class="library-count" id="library-count"></span></div><div class="library-toolbar"><label class="search-field"><span data-icon="search"></span><input id="library-search" placeholder="Search abilities or keywords…" aria-label="Search abilities"></label><div class="filter-tabs" id="library-filters"><button data-filter="all" class="active">All</button><button data-filter="0">Abilities</button><button data-filter="1">Skirmishes</button></div></div><div class="library-grid" id="ability-library"></div></section>
-      <section id="rules-view" class="view hidden"></section><section id="comps-view" class="view hidden"></section>
+      <section id="rules-view" class="view hidden"></section><section id="categories-view" class="view hidden"></section><section id="comps-view" class="view hidden"></section>
     </main>
   </div>
   <dialog id="modal"><div id="modal-content"></div></dialog>

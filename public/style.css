@@ -58,3 +58,25 @@ dialog{max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);overflow:auto
 .deck-build-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.deck-build-tools select{flex:1;min-width:140px;width:auto;max-width:100%;margin:0}.deck-build-tools .button{min-height:32px}.deck-paste{flex-basis:100%;color:#c6c6d0;font-size:12px}.deck-paste summary{cursor:pointer;margin:4px 0}.deck-paste textarea{margin:7px 0}
 @media(max-width:700px){.keyword-rules{grid-template-columns:1fr}.guide-rule{padding:12px}.timing-guide{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}.timing-guide>div{padding:5px 3px}.timing-guide strong,.timing-guide span,.timing-guide small{font-size:10px;overflow-wrap:anywhere}.build-editor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.build-actions{margin-top:6px}}
 @media(max-width:360px){.build-editor-grid{grid-template-columns:1fr}.timing-guide{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Separate guide destinations and individual casting silhouettes. */
+.rail-nav{justify-content:center;flex-wrap:wrap}
+.card-top{min-height:20px;justify-content:flex-end}
+.card-top:has(.card-type){justify-content:space-between}
+.card-keywords:empty{display:none}
+.fighter-storm .casting-arm,.fighter-jade .casting-arm,.fighter-crimson .casting-arm,.fighter-aether .casting-arm,.fighter-raven .casting-arm{transform-box:view-box}
+.fighter-sprite.casting .fighter-storm .casting-arm{animation:stormCast .65s ease-out}
+.fighter-sprite.casting .fighter-raven .casting-arm{animation:ravenCast .65s ease-out}
+.fighter-sprite.casting .fighter-jade .casting-arm{animation:jadeCast .65s ease-out}
+.fighter-sprite.casting .fighter-crimson .casting-arm{animation:crimsonCast .65s ease-out}
+.fighter-sprite.casting .fighter-aether .casting-arm{animation:aetherCast .65s ease-out}
+.aether-orb{animation:orbFloat 2.4s ease-in-out infinite}
+@keyframes stormCast{0%,100%{transform:none}25%{transform:rotate(-25deg) translateX(-3px)}52%{transform:rotate(25deg) translateX(7px)}}
+@keyframes ravenCast{0%,100%{transform:none}25%{transform:rotate(-30deg)}55%{transform:rotate(33deg)}}
+@keyframes jadeCast{0%,100%{transform:none}30%{transform:rotate(-23deg)}65%{transform:rotate(14deg)}}
+@keyframes crimsonCast{0%,100%{transform:none}25%{transform:translate(-9px,7px) rotate(12deg)}55%{transform:translate(12px,-3px) rotate(-17deg)}}
+@keyframes aetherCast{0%,100%{transform:none}25%{transform:rotate(-19deg)}60%{transform:rotate(7deg) translate(5px,-5px)}}
+@keyframes orbFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@media(max-width:700px){.rail-nav{gap:2px}.rail-item{padding-inline:6px;white-space:nowrap}.rail-item svg{width:12px;height:12px}}
+@media(max-width:420px){.rail{padding-inline:5px;gap:4px}.rail-item{padding:7px 5px;font-size:10px}.rail-item svg{display:none}.brand-mark{width:20px;height:20px}.brand-mark svg{width:20px;height:20px}}
+@media(prefers-reduced-motion:reduce){.aether-orb{animation:none}}
