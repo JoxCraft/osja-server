@@ -91,7 +91,7 @@ function card(a,context='hand',i=0){
   const playable=context==='hand'&&a.available&&!S.busy&&(!S.isOnline||S.onlinePeer);
   const type=a.type===1?'Skirmish':'Ability';
   const status=passive?'Always active':a.available?'Ready to play':a.limit&&a.used>=a.limit?'Uses spent':'Timing / cooldown';
-  return `<button class="ability-card ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" aria-label="${escape(nameOf(a))}${context==='deck'?(chosen?', selected':', select ability'):''}">
+  return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" aria-label="${escape(nameOf(a))}${context==='deck'?(chosen?', selected':', select ability'):''}">
     <div class="card-top">${a.type===1?'<span class="card-type">Skirmish</span>':''}${context==='deck'&&chosen?'<span class="card-corner">✓</span>':`<span class="card-number">${a.limit?`${Math.max(0,a.limit-(a.used||0))} / ${a.limit}`:keys.includes('Super3')?'III':'✧'}</span>`}</div>
     <div class="card-art">${art(a)}</div><div class="card-content"><h3>${escape(nameOf(a))}</h3><p class="card-description">${escape(description(a))}</p>${keys.length?'<div class="card-keywords">'+keys.map(keyword).join('')+'</div>':''}</div>${context==='hand'?`<div class="card-footer-state"><i></i>${status}</div>`:''}</button>`;
 }
@@ -114,13 +114,51 @@ const creatureTypes=new Map();
 function updateMonsters(side,p){const lane=$('#'+side+'-monsters'),existing=new Map([...lane.children].map(e=>[e.dataset.visual,e]));const present=new Set();for(const [j,m] of p.monsters.entries()){const id=String(m.visual_id??p.pid+'-'+j);present.add(id);let el=existing.get(id);const kind=creatureTypes.get(id)||creatureKind(m);creatureTypes.set(id,kind);if(!el){el=document.createElement('button');el.className='monster-token';el.dataset.visual=id;el.innerHTML='<span class="monster-sprite">'+monsterArt(kind)+'</span><span class="monster-stats"></span>';lane.append(el);if(S.state?.phase===2)el.classList.add('summoning');}el.dataset.monster=j;el.dataset.pid=p.pid;el.classList.toggle('selected',S.selectedChar.kind==='monster'&&S.selectedChar.pid===p.pid&&S.selectedChar.index===j);el.title=m.name+' · '+m.hp+' HP'+(m.spott?' · Taunt':'');el.querySelector('.monster-stats').textContent=m.hp+' HP'+(m.spott?' · Taunt':'');}
  for(const [id,el] of existing)if(!present.has(id)&&!el.classList.contains('dying')){el.classList.add('dying');el.disabled=true;el.removeAttribute('data-monster');setTimeout(()=>{el.remove();creatureTypes.delete(id);},500);}
 }
+function resolveSelection(state){
+ const s=S.selectedChar,player=state.players[s?.pid];
+ if(player&&s.kind==='player')return player;
+ if(player&&s.kind==='monster'){
+  const index=s.visualId!=null?player.monsters.findIndex(m=>String(m.visual_id)===String(s.visualId)):s.index;
+  const monster=player.monsters[index];
+  if(monster){S.selectedChar={pid:player.pid,kind:'monster',index,visualId:monster.visual_id};return monster;}
+ }
+ S.selectedChar={pid:state.viewer,kind:'player'};return state.players[state.viewer];
+}
+function selectCharacter(pid,kind='player',index){
+ if(!S.state)return;
+ const player=S.state.players[pid];if(!player)return;
+ if(kind==='monster'){const m=player.monsters[index];if(!m)return;S.selectedChar={pid,kind,index,visualId:m.visual_id};}
+ else S.selectedChar={pid,kind:'player'};
+ hidePreview();renderHand(S.state);
+}
+function hiddenCount(character){return Math.max(0,(character.attack_count??character.attacks.length)-character.attacks.length);}
+function lockedCard(){return '<div class="locked-card" role="img" aria-label="Unknown ability"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="13" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 13V9a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 19v4" stroke="currentColor" stroke-width="2"/></svg><span>Unknown</span></div>';}
+function renderHand(state){
+ const character=resolveSelection(state),own=character.pid===state.viewer,monster=S.selectedChar.kind==='monster',back=!own||monster;
+ const unknown=own?0:hiddenCount(character),hand=$('#hand');
+ hand.classList.toggle('opponent-hand',!own);
+ hand.innerHTML=character.attacks.map((ability,i)=>card(ability,own?'hand':'inspect',i)).join('')+lockedCard().repeat(unknown);
+ if(!character.attacks.length&&!unknown)hand.innerHTML='<span class="hand-empty">No abilities</span>';
+ $('#hand-count').textContent=own?character.attacks.length:character.attacks.length+' / '+(character.attacks.length+unknown);
+ $('#hand-title').firstChild.textContent=own&&!monster?'Your abilities ':monster?state.players[character.pid].name+' · '+character.name+' ':character.name+'’s abilities ';
+ $('#hand-help').textContent=own?(monster?'Ally':''):'Opponent · read-only';
+ $('#hand-help').classList.toggle('opponent-label',!own);
+ const ret=$('#change-character');ret.classList.toggle('hidden',!back);ret.textContent='Your mage';
+ for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
+  const el=$('#'+side+'-hero'),sprite=el.querySelector('.fighter-sprite'),active=!monster&&p.pid===character.pid;
+  el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('role','button');sprite.tabIndex=0;sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}
+  for(const token of $('#'+side+'-monsters').querySelectorAll('[data-monster]')){
+   const selected=monster&&Number(token.dataset.pid)===character.pid&&Number(token.dataset.monster)===S.selectedChar.index;
+   token.classList.toggle('selected',selected);token.setAttribute('aria-pressed',String(selected));token.setAttribute('aria-label','View '+p.name+'’s monster '+(Number(token.dataset.monster)+1)+' abilities');
+  }
+ }
+}
 function renderState(state){
   if(!state)return;hidePreview();const old=S.state;S.state=state;S.mode=state.mode;
   const me=state.players[state.viewer],enemy=state.players[1-state.viewer];
   if(!me||!enemy)return;
-  if(S.selectedChar.pid!==state.viewer)S.selectedChar={pid:state.viewer,kind:'player'};
-  const selected=S.selectedChar.kind==='monster'?me.monsters[S.selectedChar.index]:me;
-  if(!selected)S.selectedChar={pid:state.viewer,kind:'player'};
+  if(!old||old.viewer!==state.viewer||(state.phase===0&&old.phase!==0))S.selectedChar={pid:state.viewer,kind:'player'};
+  resolveSelection(state);
   document.body.classList.add('in-duel');updateHero(me,true);updateHero(enemy,false);
   $('#profile-button').innerHTML=portrait(false,myMage());
   for(const [side,p] of [['friend',me],['enemy',enemy]])updateMonsters(side,p);
@@ -142,10 +180,7 @@ function renderState(state){
   const phase=state.turntime<0?-1:state.turntime%5;
   $('#phase-steps').innerHTML=['Start I','Start II','Main phase','End I','End II'].map((p,i)=>`<span class="phase-step ${i===phase?'active':i<phase?'passed':''}">${p}</span>`).join('');
   $('#reaction-indicator').classList.toggle('hidden',!state.reaction);
-  const character=selected||me;
-  $('#hand').innerHTML=character.attacks.map((a,i)=>card(a,'hand',i)).join('');
-  $('#hand-count').textContent=character.attacks.length;$('#hand-title').firstChild.textContent=S.selectedChar.kind==='monster'?character.name+'’s abilities ':'Your abilities ';
-  $('#hand-help').textContent=S.selectedChar.kind==='monster'?'Select your mage to return':'';
+  renderHand(state);
   $('#pass-button').disabled=S.busy||!ready||!mine||(S.isOnline&&!S.onlinePeer);
   $('#pass-button').innerHTML=icon('pass')+(state.reaction?'Resolve stack':'Pass priority')+'<span class="keyboard-key">Space</span>';
   for(const f of ['start','end','react'])$('#flag-'+f).checked=!!me.flags[f];
@@ -165,7 +200,7 @@ function renderLibrary(){
   $('#ability-library').innerHTML=list.length?list.map((a,i)=>card(a,'library',i)).join(''):'<p class="no-results">No abilities match your search.</p>';
   $('#library-count').textContent=S.catalog.length+' abilities';
 }
-function showDetail(a){if(!a)return;openModal('detail',modalHeader(escape(nameOf(a)),a.type===1?'Skirmish':'Ability')+'<div class="detail-art">'+art(a)+'</div><div class="modal-body"><p class="detail-text">'+escape(description(a))+'</p><div class="detail-keywords">'+(a.keywords||[]).map(keyword).join('')+'</div></div>');}
+function showDetail(a){if(!a)return;openModal('detail',modalHeader(escape(nameOf(a)),a.type===1?'Skirmish':'')+'<div class="detail-art">'+art(a)+'</div><div class="modal-body"><p class="detail-text">'+escape(description(a))+'</p><div class="detail-keywords">'+(a.keywords||[]).map(keyword).join('')+'</div></div>');}
 function stackText(a){const known=S.catalog.find(c=>c.name===a.name&&c.type===a.type);return description(known||a);}
 function stackKeywords(a){return a.keywords??S.catalog.find(c=>c.name===a.name&&c.type===a.type)?.keywords??[];}
 function previewKeywords(keys=[]){return keys.length?'<div class="card-keywords preview-keywords">'+keys.map(keyword).join('')+'</div>':'';}
@@ -195,7 +230,7 @@ function deckBuildTools(){const tools=$('#deck-build-tools');if(!tools)return;co
 let previewCard=null;
 function hidePreview(){const panel=$('#attack-preview');if(panel)panel.hidden=true;previewCard=null;}
 function positionPreview(){const panel=$('#attack-preview'),card=previewCard;if(!card||!card.isConnected){hidePreview();return;}const r=card.getBoundingClientRect(),gap=10,edge=12,vw=document.documentElement.clientWidth,vh=window.innerHeight;if(r.bottom<edge||r.top>vh-edge){hidePreview();return;}panel.style.maxWidth=Math.min(300,vw-2*edge)+'px';panel.style.maxHeight=Math.max(80,vh-2*edge)+'px';const h=panel.offsetHeight,w=panel.offsetWidth;let top=r.top-h-gap;if(top<edge)top=r.bottom+gap;if(top+h>vh-edge)top=Math.max(edge,vh-edge-h);panel.style.left=Math.max(edge,Math.min(vw-w-edge,r.left+(r.width-w)/2))+'px';panel.style.top=top+'px';}
-function showPreview(card){if(!card||card.dataset.context!=='hand')return;const panel=$('#attack-preview');previewCard=card;let keys=[];try{keys=JSON.parse(card.dataset.previewKeys||'[]');}catch{}panel.innerHTML='<strong>'+escape(card.dataset.previewName)+'</strong><p>'+escape(card.dataset.previewText)+'</p>'+previewKeywords(keys);panel.hidden=false;positionPreview();}
+function showPreview(card){if(!card||!['hand','inspect'].includes(card.dataset.context))return;const panel=$('#attack-preview');previewCard=card;let keys=[];try{keys=JSON.parse(card.dataset.previewKeys||'[]');}catch{}panel.innerHTML='<strong>'+escape(card.dataset.previewName)+'</strong><p>'+escape(card.dataset.previewText)+'</p>'+previewKeywords(keys);panel.hidden=false;positionPreview();}
 document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const c=e.target.closest?.('#hand .ability-card');if(c&&c!==previewCard)showPreview(c);});
 document.addEventListener('pointerout',e=>{const c=e.target.closest?.('#hand .ability-card');if(c&&c===previewCard&&!(e.relatedTarget instanceof Node&&c.contains(e.relatedTarget)))hidePreview();});
 document.addEventListener('focusin',e=>{const c=e.target.closest?.('#hand .ability-card');if(c)showPreview(c);});
@@ -465,11 +500,12 @@ document.addEventListener('click',e=>{
     const context=c.dataset.context;
     if(context==='deck'){const set=c.dataset.type==='1'?S.skirmishes:S.picks;if(set.has(c.dataset.key))set.delete(c.dataset.key);else{const max=c.dataset.type==='1'?3:S.picks.has('Verführerisches_Angebot')||c.dataset.key==='Verführerisches_Angebot'?6:4;if(set.size>=max){toast('Remove a selected ability before adding another.');return;}set.add(c.dataset.key);}renderDeck();}
     else if(context==='library')showDetail(S.catalog.find(a=>a.key===c.dataset.key));
-    else if(S.state){const me=S.state.players[S.state.viewer],owner=S.selectedChar.kind==='monster'?me.monsters[S.selectedChar.index]:me,a=owner?.attacks.find(a=>a.ab_id===Number(c.dataset.ab));if(a?.available&&!S.busy)perform('play',{char:S.selectedChar,ab_id:a.ab_id});else showDetail(a);}
+    else if(S.state){const owner=resolveSelection(S.state),a=owner?.attacks.find(a=>a.ab_id===Number(c.dataset.ab));if(context==='hand'&&owner.pid===S.state.viewer&&a?.available&&!S.busy&&(!S.isOnline||S.onlinePeer)){const {pid,kind,index}=S.selectedChar;perform('play',{char:{pid,kind,index},ab_id:a.ab_id});}else showDetail(a);}
   }
-  const monster=e.target.closest('[data-monster]');if(monster&&S.state){if(Number(monster.dataset.pid)===S.state.viewer){S.selectedChar={pid:S.state.viewer,kind:'monster',index:Number(monster.dataset.monster)};renderState(S.state);}else{const p=S.state.players[1-S.state.viewer].monsters[Number(monster.dataset.monster)];toast(p.name+': '+p.hp+' HP · '+p.attacks.map(a=>a.name).join(', '));}}
+  const monster=e.target.closest('[data-monster]');if(monster&&S.state)selectCharacter(Number(monster.dataset.pid),'monster',Number(monster.dataset.monster));
 });
-$('#friend-hero').onclick=()=>{if(S.state){S.selectedChar={pid:S.state.viewer,kind:'player'};renderState(S.state);}};
+for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){const el=$('#'+id);const select=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};el.onclick=select;el.onkeydown=e=>{if(e.target.matches('.fighter-sprite')&&['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();select();}};}
+$('#change-character').onclick=()=>{if(S.state)selectCharacter(S.state.viewer);};
 $('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
 $('#settings-button').onclick=openSettings;$('#profile-button').onclick=openSettings;$('#quick-rules').onclick=()=>showView('rules');
 $('#room-code').onclick=copyInvite;
@@ -478,8 +514,8 @@ $('#library-search').oninput=e=>{S.librarySearch=e.target.value;renderLibrary();
 for(const flag of ['start','end','react'])$('#flag-'+flag).onchange=()=>{const f={start:$('#flag-start').checked,end:$('#flag-end').checked,react:$('#flag-react').checked};saveFlags(f);if(S.state)perform('flags',f);};
 $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
 $('#resign-button').onclick=()=>{if(!S.state||S.busy)return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
-document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
+document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){hidePreview();S.state=null;updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();$('#stack-drawer').open=false;$('#match-drawer').open=false;$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){hidePreview();S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');$('#change-character').classList.add('hidden');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();$('#stack-drawer').open=false;$('#match-drawer').open=false;$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{await connectOnline(JSON.parse(saved),true);return;}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
 boot();

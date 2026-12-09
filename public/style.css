@@ -102,3 +102,25 @@ dialog[data-kind="target"] .modal-footer{position:sticky;bottom:0;background:#21
 .favorite-build{border:0;background:transparent;color:#a6a8b5;font-size:22px;cursor:pointer;padding:0 6px;line-height:1}
 .favorite-build.starred{color:#e8c98d}
 @media(max-width:420px){.bid-passives{grid-template-columns:1fr}.target-grid{grid-template-columns:1fr}.deck-flags{gap:7px}.deck-bottom{flex-wrap:wrap}}
+
+/* Character inspection */
+.in-duel .hand-section .section-heading{display:flex;align-items:center;gap:8px;min-height:25px;margin:6px 2px 3px;flex-wrap:wrap}
+.in-duel #hand-title{font-size:13px;font-weight:650;min-width:0;overflow-wrap:anywhere}
+#hand-count{color:#c3b9a7;border-color:#494d5d;font-size:10px}
+#hand-help{margin-left:auto;font-size:11px;color:#c5c6cf}
+#hand-help.opponent-label{color:#ffb1a6}
+#hand-help:empty{display:none}
+#change-character{color:#dec18a;font-size:11px;cursor:pointer;padding:3px 6px}
+.hero .fighter-sprite,.hero .hero-info{cursor:pointer}
+.hero .fighter-sprite:focus-visible{outline:2px solid #e8c98d;outline-offset:3px}
+.hero.character-selected .fighter-shadow{background:#e8c98d78;border:1px solid #e8c98d}
+.enemy.character-selected .fighter-shadow{background:#d9817f78;border-color:#ffb1a6}
+.monster-token.selected{outline:1px solid #e6ca8c;outline-offset:-1px}
+.enemy-lane .monster-token.selected{outline-color:#ffb1a6}
+.hand-grid.opponent-hand .inspected-card{border-color:#79545b;background:#302733;cursor:help;opacity:1}
+.hand-grid.opponent-hand .inspected-card:hover{border-color:#ffb1a6}
+.locked-card{flex:1 0 104px;max-width:166px;min-width:100px;min-height:124px;display:grid;align-content:center;justify-items:center;gap:9px;color:#a38b98;background:#2c2630;border:1px dashed #76555f;font-size:11px;box-sizing:border-box}
+.locked-card svg{width:32px;height:32px}
+.hand-empty{padding:10px;color:#b9bbc8;font-size:12px}
+#action-hint:empty{display:none}
+@media(max-width:700px){.locked-card{flex:0 0 107px;min-height:119px}.in-duel .hand-section .section-heading{gap:5px}}

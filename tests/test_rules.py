@@ -210,6 +210,19 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('payments',snap)
         self.assertNotIn('picks',snap)
 
+
+    async def test_inspection_reveals_only_known_abilities(self):
+        await self.make_ready()
+        owner=bridge.game.clients[0].spieler
+        observer=bridge.game.clients[1].spieler
+        snap=bridge.snapshot(1)['players'][0]
+        self.assertEqual(snap['attack_count'],4)
+        self.assertEqual([a['name'] for a in snap['attacks']],['Metallschild'])
+        observer.atk_known.append(owner.stats.attacken[0])
+        self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),2)
+        bridge.eng.verraten(bridge.game,observer)
+        self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),4)
+
     async def test_checkpoint_retains_identity_and_randomness(self):
         await self.make_ready();before=json.loads(json.dumps(bridge.checkpoint()))
         expected=eng.random.randint(1,999999);bridge.restore(before)
