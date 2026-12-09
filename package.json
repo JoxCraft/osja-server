@@ -1,0 +1,14 @@
+{
+  "name": "osja-duel-arena",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "preview": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "generate:engine": "python scripts/prepare-engine.py",
+    "deploy": "npx wrangler deploy",
+    "test": "python -m unittest discover -s tests -v && node --test tests/worker.test.mjs",
+    "validate": "node scripts/validate-artifact.mjs"
+  }
+}

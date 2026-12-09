@@ -1,0 +1,202 @@
+import asyncio
+import hashlib
+import importlib.util
+import json
+import pathlib
+import sys
+import unittest
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+def load(name,path):
+    spec=importlib.util.spec_from_file_location(name,path)
+    module=importlib.util.module_from_spec(spec);sys.modules[name]=module;spec.loader.exec_module(module)
+    return module
+eng=load('engine',ROOT/'public/py/engine.py')
+ext=load('engine_completed',ROOT/'public/py/engine_completed.py')
+bridge=load('osja_bridge',ROOT/'public/py/bridge.py')
+
+class Dummy:
+    async def message(self,text): pass
+    async def win(self): pass
+
+def game(module):
+    lobby=module.Lobby('test',[module.Client(Dummy(),module.Spieler(0,'Alpha')),module.Client(Dummy(),module.Spieler(1,'Beta'))])
+    lobby.phase=2;lobby.starting=0;lobby.priority=0;lobby.turntime=2
+    return lobby,lobby.clients[0].spieler,lobby.clients[1].spieler
+
+class OriginalRules(unittest.IsolatedAsyncioTestCase):
+    def test_original_engine_identity(self):
+        self.assertEqual(hashlib.sha256((ROOT/'public/py/engine.py').read_bytes()).hexdigest(),'46175e0741b442b022bad404490f55d502b0b2919763f751500950bc99656356')
+
+    async def test_health_bids_both_pay_and_keep_200(self):
+        g,a,b=game(eng);g.phase=1
+        await eng.leben_zahlen(g,g.clients[0],999,g.clients[1],40)
+        self.assertEqual((a.stats.leben,b.stats.leben,g.starting),(200,460,0))
+
+    async def test_tempting_offer_maximum(self):
+        g,a,b=game(eng);g.phase=0
+        eng.atk_entschieden(g,g.clients[0],[eng.Verführerisches_Angebot],g.clients[1],[eng.Schwertschlag])
+        self.assertEqual((a.stats.leben,a.stats.maxLeben),(400,400))
+        self.assertIs(b.atk_known[0],a.stats.attacken[0])
+
+    async def test_extra_preserves_normal_slot(self):
+        g,a,b=game(eng);extra=eng.AttackeBesitz(eng.Messerstich);normal=eng.AttackeBesitz(eng.Schwertschlag)
+        a.stats.attacken=[extra,normal]
+        await eng.attacke_einsetzen(g,a,extra,t_1=b)
+        self.assertEqual(a.stats.atk_eingesetzt,(False,False))
+        await eng.attacke_einsetzen(g,a,normal,t_1=b)
+        self.assertEqual((b.stats.leben,a.stats.atk_eingesetzt),(380,(True,False)))
+        await eng.attacke_einsetzen(g,a,normal,t_1=b)
+        self.assertEqual(b.stats.leben,380)
+
+    async def test_reaction_counter_cancels_but_spends_use(self):
+        g,a,b=game(eng);b.stop_react=True;b.stats.atk_eingesetzt=(True,False)
+        sword=eng.AttackeBesitz(eng.Schwertschlag);counter=eng.AttackeBesitz(eng.Konter)
+        a.stats.attacken=[sword];b.stats.attacken=[counter]
+        await eng.attacke_einsetzen(g,a,sword,t_1=b)
+        self.assertEqual((g.priority,g.reaktion),(1,True))
+        await eng.attacke_einsetzen(g,b,counter,t_stk=0)
+        self.assertEqual((g.stack.attacken[0].ausgeführt,b.stats.leben,counter.n_used),(2,500,1))
+        self.assertEqual(a.stats.n_attacken,0)
+
+    async def test_multi_hit_is_combined_and_modifiers_per_hit(self):
+        g,a,b=game(eng);a.stats.wut=10;b.stats.attacken=[eng.AttackeBesitz(eng.Metallschild)]
+        atk=eng.AttackeEingesetzt(eng.Messerwürfe,a,t_1=b)
+        await eng.damage(g,20,atk,4)
+        self.assertEqual(b.stats.leben,440)
+
+    async def test_taunt_redirects_without_hitting_player(self):
+        g,a,b=game(eng);eng.monster(g,b,0,50,True)
+        await eng.damage(g,30,eng.AttackeEingesetzt(eng.Schwertschlag,a,t_1=b))
+        self.assertEqual((b.stats.leben,b.monster[0].stats.leben),(500,20))
+
+    async def test_fixed_damage_ignores_rage_and_no_damage_flag(self):
+        g,a,b=game(eng);a.stats.wut=500;b.stats.reduction=100
+        g.stack.attacken.append(eng.AttackeEingesetzt(eng.Sicherer_Schlag,a,t_1=b,nodmg=True))
+        await eng.attacken_ausführen(g)
+        self.assertEqual(b.stats.leben,410)
+
+    async def test_self_damage_consumes_preparation_first(self):
+        g,a,b=game(eng);a.stats.dmgmod=30
+        g.stack.attacken.append(eng.AttackeEingesetzt(eng.Seelenschlag,a,t_1=b))
+        await eng.attacken_ausführen(g)
+        self.assertEqual((a.stats.leben,b.stats.leben,a.stats.dmgmod),(420,380,0))
+
+    async def test_yellow_card_global_second_is_250(self):
+        g,a,b=game(eng)
+        for owner,target in [(a,b),(b,a)]:
+            g.stack.attacken.append(eng.AttackeEingesetzt(eng.Gelbe_Karte,owner,t_1=target));await eng.attacken_ausführen(g)
+        self.assertEqual((a.stats.leben,b.stats.leben,g.n_gelbe_Karte),(250,400,2))
+
+    async def test_original_wip_is_noop(self):
+        g,a,b=game(eng);eng.monster(g,a,50,50)
+        g.stack.attacken.append(eng.AttackeEingesetzt(eng.Zellteilung,a,t_1=a.monster[0]));await eng.attacken_ausführen(g)
+        self.assertEqual((len(a.monster),len(g.events)),(1,0))
+
+    async def test_healing_secrets_heal_chosen_target_in_both_modes(self):
+        for module in (eng,ext):
+            for name in ('geheimnis3','geheimnis4'):
+                g,a,b=game(module);a.stats.leben=300;b.stats.leben=350
+                async def chosen():return a
+                g.clients[1].client.getcharactertarget=chosen
+                secret=module.Geheimnis(getattr(module,name),1);b.stats.geheimnisse.append(secret)
+                await module.execute_geheimnis(g,secret,b)
+                self.assertEqual((a.stats.leben,b.stats.leben),(400,350))
+
+    async def test_existing_effects_match_completed(self):
+        names=['Feuerkobold','Feurige_Waffen','Finale','Finales_Ritual','Freund_der_Tiere','Geheime_Mission',
+               'Gelbe_Karte','Geschenk_des_Lebens','Gleichheit','Hartes_Training','Heilung','Karnickel',
+               'Langsam_aber_sicher','Lebender_Baum','Lebender_Schild','Lehren','Letzte_Chance','Letzter_Wille',
+               'Meister_der_Magie','Messerstich','Messerwürfe','Spiegelschild','Vorbereitung','Wand','Wut',
+               'Über_dem_Horizont','Grüne_Karte','Neu_geboren','Ruhe','Sandsturm','Schwertschlag','Seelenschlag','Sicherer_Schlag']
+        for name in names:
+            results=[]
+            for m in (eng,ext):
+                g,a,b=game(m);a.stats.wut=10;a.stats.dmgmod=30
+                m.monster(g,a,50,50);m.monster(g,b,0,150)
+                attack=m.AttackeEingesetzt(getattr(m,name),a,t_1=b,t_2=a)
+                g.stack.attacken.append(attack);await m.attacken_ausführen(g)
+                results.append([(c.spieler.stats.leben,c.spieler.stats.maxLeben,c.spieler.stats.wut,c.spieler.stats.dmgmod,c.spieler.stats.n_attacken,c.spieler.stats.letzte_chancen,c.spieler.stats.spiegelschilder,[(n.stats.leben,n.stats.maxLeben,n.stats.spott) for n in c.spieler.monster]) for c in g.clients])
+            self.assertEqual(results[0],results[1],name)
+
+class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_split_overkill(self):
+        g,a,b=game(ext);ext.monster(g,b,0,50)
+        g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schuss_und_Schlag,a,t_1=b.monster[0],t_2=b))
+        await ext.attacken_ausführen(g)
+        self.assertEqual((b.stats.leben,len(b.monster)),(450,0))
+
+    async def test_split_optional_second_target(self):
+        g,a,b=game(ext);g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schuss_und_Schlag,a,t_1=b))
+        await ext.attacken_ausführen(g);self.assertEqual(b.stats.leben,430)
+
+    async def test_split_prevention_has_no_overkill(self):
+        g,a,b=game(ext);ext.monster(g,b,0,50);mon=b.monster[0];mon.stats.spiegelschilder=1
+        g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schuss_und_Schlag,a,t_1=mon,t_2=b))
+        await ext.attacken_ausführen(g);self.assertEqual((b.stats.leben,mon.stats.leben),(470,50))
+
+    async def test_division_due_time_and_copy_identity(self):
+        g,a,b=game(ext);ext.monster(g,a,50,50);mon=a.monster[0]
+        mon.stats.attacken.append(ext.AttackeBesitz(ext.Metallschild));mon.stats.leben=20
+        mon.stats.attacken[0].n_used=4
+        g.stack.attacken.append(ext.AttackeEingesetzt(ext.Zellteilung,a,t_1=mon))
+        await ext.attacken_ausführen(g)
+        self.assertEqual((len(a.monster),len(a.gy),g.events[0].time),(0,1,25))
+        g.turntime=25;g.stack.attacken.append(g.events[0].event);await ext.attacken_ausführen(g)
+        self.assertEqual(len(a.monster),2)
+        self.assertIsNot(a.monster[0],a.monster[1])
+        for twin in a.monster:
+            self.assertEqual((twin.stats.leben,twin.stats.attacken[0].n_used,twin.stats.atk_eingesetzt),(50,0,(True,False)))
+            self.assertIs(twin.stats.attacken[1].attacke,ext.Metallschild)
+
+    async def test_healing_secret_uses_original_target_flow(self):
+        g,a,b=game(ext);b.stats.geheimnisse.append(ext.Geheimnis(ext.geheimnis3,1))
+        async def chosen():return b
+        g.clients[1].client.getcharactertarget=chosen
+        await ext.dmg(g,b,80,a)
+        self.assertEqual((b.stats.leben,len(b.stats.geheimnisse),len(b.stats.ausgelöst)),(500,0,1))
+
+class Adapter(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):await bridge.start(['Alpha','Beta'],'original',False)
+    async def make_ready(self):
+        await bridge.dispatch(0,'pick',{'base':['Schwertschlag','Konter','Metallschild','Messerstich']})
+        await bridge.dispatch(1,'pick',{'base':['Finale','Heilung','Wand','Vorbereitung']})
+        await bridge.dispatch(0,'bid',{'amount':5});await bridge.dispatch(1,'bid',{'amount':0})
+
+    async def test_private_loadouts_and_bids(self):
+        await self.make_ready();snap=bridge.snapshot(1)
+        self.assertEqual([a['name'] for a in snap['players'][0]['attacks']],['Metallschild'])
+        self.assertEqual(len(snap['players'][1]['attacks']),4)
+        self.assertNotIn('payments',snap)
+        self.assertNotIn('picks',snap)
+
+    async def test_checkpoint_retains_identity_and_randomness(self):
+        await self.make_ready();before=json.loads(json.dumps(bridge.checkpoint()))
+        expected=eng.random.randint(1,999999);bridge.restore(before)
+        self.assertEqual(eng.random.randint(1,999999),expected)
+        player=bridge.game.clients[0].spieler
+        self.assertIs(player.stats.attacken[2].attacke,eng.Metallschild)
+        self.assertIs(bridge.game.clients[1].spieler.atk_known[0],player.stats.attacken[2])
+
+    async def test_ownership_check(self):
+        await self.make_ready();ab=bridge.game.clients[1].spieler.stats.attacken[0]
+        with self.assertRaises(ValueError):await bridge.dispatch(0,'play',{'char':{'pid':1,'kind':'player'},'ab_id':id(ab)})
+
+    async def test_pick_count_and_duplicate_validation(self):
+        with self.assertRaises(ValueError):await bridge.dispatch(0,'pick',{'base':['Schwertschlag']*4})
+        with self.assertRaises(ValueError):await bridge.dispatch(0,'pick',{'base':['Schwertschlag','Konter','Heilung','Immer_vorbereitet']})
+
+    async def test_bid_rounds_down_and_cannot_change(self):
+        await bridge.dispatch(0,'pick',{'base':['Schwertschlag','Konter','Heilung','Messerstich']})
+        await bridge.dispatch(1,'pick',{'base':['Schwertschlag','Konter','Heilung','Messerstich']})
+        await bridge.dispatch(0,'bid',{'amount':19})
+        self.assertEqual(bridge.payments[0],15)
+        with self.assertRaises(ValueError):await bridge.dispatch(0,'bid',{'amount':100})
+
+    async def test_draw_and_rematch_require_both(self):
+        await self.make_ready();await bridge.dispatch(0,'draw');self.assertEqual(bridge.game.phase,2)
+        await bridge.dispatch(1,'draw');self.assertEqual(bridge.game.winner,'Tie')
+        await bridge.dispatch(0,'rematch');self.assertEqual(bridge.game.phase,3)
+        await bridge.dispatch(1,'rematch');self.assertEqual(bridge.game.phase,0)
+
+if __name__=='__main__':unittest.main()

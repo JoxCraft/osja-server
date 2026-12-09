@@ -1,0 +1,11 @@
+{
+  "name": "osja-duel-arena",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-01-01",
+  "build": {
+    "command": "npm run build"
+  },
+  "vars": {
+    "ABLY_API_KEY": "3wcmYg.8GQUGA:WaFbpDvdQSDdntaxL6mBMg72Om8OcOybipf-Sbs5eRc"
+  }
+}

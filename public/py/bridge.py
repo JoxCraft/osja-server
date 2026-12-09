@@ -1,0 +1,269 @@
+"""Presentation/network adapter. All original game decisions remain in engine.py."""
+import copy
+import dataclasses
+import json
+import random
+import engine as eng
+
+try:
+    from js import osjaBridge as js
+except ImportError:
+    js = None
+
+game = None
+picks = {}
+payments = {}
+messages = [[], []]
+mode = 'original'
+practice = False
+rematches = set()
+
+def note(pid, text):
+    messages[pid].append(str(text))
+    messages[pid] = messages[pid][-100:]
+
+def announce(text):
+    for pid in (0,1): note(pid,text)
+
+class Client:
+    def __init__(self, pid):
+        self.pid = pid
+        self.targeting_split = False
+        self.character_asks = 0
+    async def message(self, text): note(self.pid,text)
+    async def win(self): return True
+    async def choose(self, kind):
+        if js is None: raise RuntimeError('No selection client')
+        result = await js.choose(self.pid,kind,json.dumps(snapshot(self.pid),ensure_ascii=False))
+        if result is None: raise ValueError('Selection cancelled')
+        return json.loads(str(result))
+    async def getcharactertarget(self):
+        optional = self.targeting_split and self.character_asks == 1 and mode == 'completed'
+        self.character_asks += 1
+        result = await self.choose('character-optional' if optional else 'character')
+        if result is None: return None
+        return resolve_char(result)
+    async def getatktarget(self):
+        result = await self.choose('ability')
+        char = resolve_char(result['char'])
+        ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
+        if ab is None: raise ValueError('That ability is no longer available.')
+        return char,ab
+    async def getstacktarget(self):
+        idx = int(await self.choose('stack'))
+        if idx<0 or idx>=len(game.stack.attacken) or game.stack.attacken[idx].ausgeführt != 0:
+            raise ValueError('Select an unresolved ability on the stack.')
+        return idx
+
+def resolve_char(desc):
+    pid = int(desc['pid'])
+    if pid not in (0,1): raise ValueError('Invalid player')
+    player=game.clients[pid].spieler
+    if desc.get('kind')=='monster':
+        idx=int(desc['index'])
+        if idx<0 or idx>=len(player.monster): raise ValueError('That monster has left the arena.')
+        return player.monster[idx]
+    return player
+
+def available(owner,ab):
+    if game.phase!=2 or game.priority != owner.spieler_id: return False
+    myturn=eng.is_my_turn(game,owner)
+    used=owner.stats.atk_eingesetzt
+    return eng.is_possible(set(ab.attacke.keywords)|set(ab.x_keywords),game.turntime//5-ab.last_used//5,
+        ab.n_used,any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken),
+        not game.reaktion and myturn and game.turntime%5==2,myturn,not used[0],used!=(True,True))
+
+def ability(owner,ab):
+    keys=list(dict.fromkeys([k.name for k in list(ab.attacke.keywords)+list(ab.x_keywords)]))
+    limits=[k.value for k in list(ab.attacke.keywords)+list(ab.x_keywords) if k.category==0]
+    bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
+    return dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
+                targets=ab.attacke.targets,used=ab.n_used,limit=max(limits)+bonus if limits else None,
+                available=available(owner,ab),extra_info=ab.attacke.extra_info)
+
+def member(char,pid,index=None,viewer=0):
+    st=char.stats
+    own=pid==viewer
+    known=game.clients[viewer].spieler.atk_known
+    shown=st.attacken if own or game.phase==3 or char.is_monster else [a for a in st.attacken if a in known]
+    return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
+        name=('Monster '+str(index+1)) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
+        spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
+        shields=st.spiegelschilder,last_chances=st.letzte_chancen,
+        secret_count=len(st.geheimnisse),secrets=[s.attacke.text for s in st.geheimnisse] if own else [],
+        attacks=[ability(char,a) for a in shown],attack_count=len(st.attacken),
+        used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,
+        graveyard=len(char.gy) if not char.is_monster else 0)
+
+def label(char):
+    if char is None: return ''
+    if not char.is_monster: return char.name
+    owner=game.clients[char.spieler_id].spieler
+    for i,mon in enumerate(owner.monster):
+        if mon is char: return owner.name+' · Monster '+str(i+1)
+    return owner.name+' · Monster'
+
+def snapshot(viewer=0):
+    if game is None: return None
+    players=[]
+    for pid,cl in enumerate(game.clients):
+        p=member(cl.spieler,pid,viewer=viewer)
+        p['monsters']=[member(m,pid,i,viewer) for i,m in enumerate(cl.spieler.monster)]
+        p['flags']=dict(start=bool(cl.spieler.stop_start),end=bool(cl.spieler.stop_end),react=bool(cl.spieler.stop_react))
+        players.append(p)
+    return dict(phase=game.phase,turn=game.turntime//5,turntime=game.turntime,reaction=bool(game.reaktion),
+        starting=game.starting,priority=game.priority,winner=game.winner,mode=mode,practice=practice,
+        active=(game.starting+(game.turntime//5)%2)%2 if game.starting is not None else None,
+        players=players,viewer=viewer,log=messages[viewer],draw_offer=getattr(game,'draw_offer',None),
+        picks_ready=[picks.get(p,{}).get('complete',False) for p in (0,1)],
+        own_picks=picks.get(viewer,{}),bid_ready=[p in payments for p in (0,1)],
+        rematches=list(rematches),events=len(game.events),
+        stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
+                    owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type)
+               for i,a in enumerate(game.stack.attacken)])
+
+async def start(names, selected_mode='completed', is_practice=False):
+    global game,picks,payments,messages,mode,practice,rematches
+    picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
+    game=eng.Lobby('osja',clients=[eng.Client(Client(i),eng.Spieler(i,str(name))) for i,name in enumerate(names)])
+    for cl in game.clients:
+        cl.spieler.stop_react=True
+    if practice:
+        random.seed(1)
+        eng.atk_entschieden(game,game.clients[0],[eng.Schwertschlag,eng.Konter,eng.Heilung,eng.Messerstich],
+                          game.clients[1],[eng.Schwertschlag,eng.Seelenschlag,eng.Wand,eng.Vorbereitung])
+        await eng.leben_zahlen(game,game.clients[0],0,game.clients[1],0)
+        announce('Practice started. You have priority. Choose an ability.')
+    else:
+        random.seed()
+        announce('Both duelists are here. Choose your abilities in secret.')
+    return True
+
+async def dispatch(pid,action,data=None):
+    global rematches
+    data=data or {}
+    if game is None or pid not in (0,1): raise ValueError('The arena is not ready.')
+    player=game.clients[pid].spieler
+    if action=='pick':
+        if game.phase!=0 or picks.get(pid,{}).get('complete'): raise ValueError('Your loadout is already locked.')
+        chosen=[]
+        for key in data.get('base',[])+data.get('skirmishes',[]):
+            a=getattr(eng,key,None)
+            if not isinstance(a,eng.Attacke): raise ValueError('Unknown ability')
+            chosen.append(a)
+        base=[a for a in chosen if a.type==0];rgl=[a for a in chosen if a.type==1]
+        limit=6 if eng.Verführerisches_Angebot in base else 4
+        if len(base)!=limit or len(set(data.get('base',[])))!=limit: raise ValueError('Choose exactly '+str(limit)+' unique abilities.')
+        if len(rgl)!=(3 if eng.Immer_vorbereitet in base else 0) or len(set(data.get('skirmishes',[])))!=len(rgl):
+            raise ValueError('Immer vorbereitet requires exactly 3 unique skirmishes.')
+        picks[pid]=dict(base=data.get('base',[]),skirmishes=data.get('skirmishes',[]),complete=True)
+        if all(picks.get(p,{}).get('complete') for p in (0,1)):
+            lists=[[getattr(eng,k) for k in picks[p]['base']+picks[p]['skirmishes']] for p in (0,1)]
+            eng.atk_entschieden(game,game.clients[0],lists[0],game.clients[1],lists[1])
+            announce('Loadouts locked. Bid health to decide who goes first.')
+    elif action=='bid':
+        if game.phase!=1 or pid in payments: raise ValueError('Your bid is already locked.')
+        amount=max(0,int(data.get('amount',0)));amount=amount//5*5
+        payments[pid]=amount
+        if len(payments)==2:
+            announce('Health bids revealed: '+', '.join(game.clients[p].spieler.name+' '+str(min(payments[p],game.clients[p].spieler.stats.leben-200)) for p in (0,1))+'.')
+            await eng.leben_zahlen(game,game.clients[0],payments[0],game.clients[1],payments[1])
+    elif action=='flags':
+        player.stop_start=bool(data.get('start'));player.stop_end=bool(data.get('end'));player.stop_react=bool(data.get('react'))
+    elif action=='pass':
+        if game.phase!=2 or game.priority!=pid: raise ValueError('Wait for your priority.')
+        announce(player.name+' passes priority.')
+        await eng.passen(game)
+    elif action=='play':
+        if game.phase!=2 or game.priority!=pid: raise ValueError('Wait for your priority.')
+        owner=resolve_char(data.get('char',dict(pid=pid,kind='player')))
+        if owner.spieler_id!=pid: raise ValueError('You can only play your own abilities.')
+        ab=next((a for a in owner.stats.attacken if id(a)==int(data.get('ab_id',0))),None)
+        if ab is None or not available(owner,ab): raise ValueError('That ability is unavailable in this timing window.')
+        announce(player.name+' plays '+ab.attacke.name.replace(' (WIP)','')+'.')
+        client=game.clients[pid].client
+        client.targeting_split=ab.attacke.name.startswith('Schuss und Schlag')
+        client.character_asks=0
+        try:
+            await eng.attacke_gewählt(game,owner,ab)
+        finally:
+            client.targeting_split=False
+    elif action=='resign':
+        if game.phase==3: return False
+        game.winner=game.clients[1-pid].spieler.name;game.phase=3
+        announce(player.name+' concedes.')
+    elif action=='draw':
+        if game.phase!=2: raise ValueError('Draw offers are available during a duel.')
+        offered=getattr(game,'draw_offer',None)
+        if offered is None: game.draw_offer=pid;announce(player.name+' offers a draw.')
+        elif offered==pid: game.draw_offer=None;announce('Draw offer withdrawn.')
+        else: game.phase=3;game.winner='Tie';announce('Both duelists accept a draw.')
+    elif action=='rematch':
+        if game.phase!=3: raise ValueError('Finish this duel first.')
+        rematches.add(pid)
+        if practice: rematches.add(1-pid)
+        if len(rematches)==2: await start([c.spieler.name for c in game.clients],mode,practice)
+    else: raise ValueError('Unknown action')
+    return True
+
+# Whitelisted JSON object graph. Preserves references and identity-sensitive
+# passive definitions; contains no executable pickle or JavaScript proxies.
+def checkpoint():
+    nodes=[]; seen={}
+    constants={id(v):k for k,v in vars(eng).items() if isinstance(v,(eng.Attacke,eng.Keyword))}
+    def encode(v):
+        if v is None or isinstance(v,(str,int,float,bool)): return v
+        if id(v) in constants: return {'constant':constants[id(v)]}
+        if id(v) in seen: return {'ref':seen[id(v)]}
+        idx=len(nodes);seen[id(v)]=idx;nodes.append(None)
+        if isinstance(v,(list,tuple,set)):
+            item={'type':type(v).__name__,'items':[encode(x) for x in v]}
+        elif isinstance(v,dict): item={'type':'dict','items':[[encode(k),encode(x)] for k,x in v.items()]}
+        elif isinstance(v,Client): item={'type':'BridgeClient','pid':v.pid}
+        elif dataclasses.is_dataclass(v):
+            item={'type':type(v).__name__,'fields':{k:encode(x) for k,x in vars(v).items()}}
+        else: raise ValueError('Unsupported checkpoint object '+type(v).__name__)
+        nodes[idx]=item
+        return {'ref':idx}
+    root=encode(dict(game=game,picks=picks,payments=payments,messages=messages,mode=mode,practice=practice,rematches=rematches,random=random.getstate()))
+    return dict(root=root,nodes=nodes)
+
+def restore(saved):
+    global game,picks,payments,messages,mode,practice,rematches
+    classes={k:v for k,v in vars(eng).items() if isinstance(v,type) and dataclasses.is_dataclass(v)}
+    nodes=saved['nodes'];cache={}
+    def decode(v):
+        if not isinstance(v,dict): return v
+        if 'constant' in v:
+            item=getattr(eng,v['constant'],None)
+            if not isinstance(item,(eng.Attacke,eng.Keyword)): raise ValueError('Invalid constant')
+            return item
+        i=v['ref']
+        if i in cache: return cache[i]
+        n=nodes[i];t=n['type']
+        if t=='BridgeClient': out=Client(n['pid'])
+        elif t in ('list','tuple','set'):
+            out=[];cache[i]=out;out.extend(decode(x) for x in n['items'])
+            if t=='tuple':out=tuple(out)
+            if t=='set':out=set(out)
+        elif t=='dict':
+            out={};cache[i]=out
+            for k,x in n['items']:out[decode(k)]=decode(x)
+        elif t in classes:
+            out=classes[t].__new__(classes[t]);cache[i]=out
+            for k,x in n['fields'].items():object.__setattr__(out,k,decode(x))
+        else: raise ValueError('Invalid checkpoint type')
+        cache[i]=out;return out
+    state=decode(saved['root'])
+    game=state['game'];picks=state['picks'];payments=state['payments'];messages=state['messages'];mode=state['mode'];practice=state['practice'];rematches=state['rematches']
+    random.setstate(state['random'])
+    return True
+
+async def call(method,args):
+    if method=='start': result=await start(**args)
+    elif method=='dispatch': result=await dispatch(**args)
+    elif method=='snapshot': result=snapshot(**args)
+    elif method=='checkpoint': result=checkpoint()
+    elif method=='restore': result=restore(args)
+    else: raise ValueError('Unknown bridge method')
+    return json.dumps(result,ensure_ascii=False)
