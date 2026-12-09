@@ -218,18 +218,6 @@ export const builds=[
     "experimental": false
   },
   {
-    "name": "ZDL Feuerspiel",
-    "core": [
-      "Zyklus_des_Lebens",
-      "Feuerkobold",
-      "Lebenslehre",
-      "Heilung"
-    ],
-    "skirmish": [],
-    "strategy": "Experimental completion of the WIP core: recycle Feuerkobolde, teach them repeatable abilities and sustain with healing.",
-    "experimental": true
-  },
-  {
     "name": "Gleichheit Wut",
     "core": [
       "Verführerisches_Angebot",
@@ -260,29 +248,5 @@ export const builds=[
     ],
     "strategy": "Build a rabbit board, increase monster health, teach support abilities and convert that health into team-wide gains with Opfer.",
     "experimental": false
-  },
-  {
-    "name": "Iron Guard",
-    "core": [
-      "Metallschild",
-      "Schild_und_Schwert",
-      "Über_dem_Horizont",
-      "Sicherer_Schlag"
-    ],
-    "skirmish": [],
-    "strategy": "A separate defensive build: reduce damage, increase health and pressure through fixed damage.",
-    "experimental": true
-  },
-  {
-    "name": "Monster School",
-    "core": [
-      "Freund_der_Tiere",
-      "Lebenslehre",
-      "Schwertschlag",
-      "Heilung"
-    ],
-    "skirmish": [],
-    "strategy": "Teach summoned companions Schwertschlag, keep them alive and develop additional attack sources.",
-    "experimental": true
   }
 ];

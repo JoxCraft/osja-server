@@ -121,7 +121,8 @@ def snapshot(viewer=0):
         rematches=list(rematches),events=len(game.events),
         stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
                     owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type,
-                    source_id=id(a.owner) if a.owner.is_monster else None)
+                    source_id=id(a.owner) if a.owner.is_monster else None,
+                    keywords=list(dict.fromkeys([k.name for k in a.attacke.keywords]+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
                for i,a in enumerate(game.stack.attacken)])
 
 async def start(names, selected_mode='completed', is_practice=False):

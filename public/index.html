@@ -41,11 +41,7 @@
               <div id="friend-hero" class="hero friend"></div>
               <div class="arena-bottom"><div id="priority-pill" class="priority-pill"><i></i>Not in battle</div></div>
             </section>
-            <div class="phase-strip" aria-label="Turn timing"><span class="phase-strip-label">TIMING</span><div id="phase-steps"></div><span id="reaction-indicator" class="reaction-indicator hidden">REACTION</span></div>
-            <section class="hand-section" aria-labelledby="hand-title"><div class="section-heading"><h2 id="hand-title">Your abilities <span id="hand-count">4</span></h2><span id="hand-help"></span><button id="change-character" class="text-button hidden">Select character</button></div><div class="hand-grid" id="hand"></div></section>
-            <div class="action-footer"><span id="action-hint"></span><button class="button primary pass-button" id="pass-button" disabled><span data-icon="pass"></span>Pass priority<span class="keyboard-key">Space</span></button></div>
-          </div>
-          <aside class="match-sidebar">
+            <aside class="match-sidebar">
             <details id="stack-drawer" class="battle-drawer stack-drawer"><summary><span>Stack</span><span id="stack-count" class="count-badge">0</span><span id="stack-preview"></span></summary><div class="drawer-panel"><div id="stack-list"></div></div></details>
             <details id="match-drawer" class="battle-drawer match-drawer"><summary>Match</summary><div class="drawer-panel">
              <section class="windows-panel"><h2>Reaction windows</h2><label class="switch-row"><span>Turn start</span><input type="checkbox" id="flag-start"><span class="switch"></span></label><label class="switch-row"><span>Turn end</span><input type="checkbox" id="flag-end"><span class="switch"></span></label><label class="switch-row"><span>Opponent’s ability</span><input type="checkbox" id="flag-react" checked><span class="switch"></span></label></section>
@@ -53,6 +49,11 @@
              <div class="match-actions"><button class="text-button" id="draw-button">Offer draw</button><button class="text-button" id="resign-button">Concede</button><button class="text-button" id="quick-rules">Guide</button></div>
             </div></details>
           </aside>
+            <div class="phase-strip" aria-label="Turn timing"><span class="phase-strip-label">TIMING</span><div id="phase-steps"></div><span id="reaction-indicator" class="reaction-indicator hidden">REACTION</span></div>
+            <section class="hand-section" aria-labelledby="hand-title"><div class="section-heading"><h2 id="hand-title">Your abilities <span id="hand-count">4</span></h2><span id="hand-help"></span><button id="change-character" class="text-button hidden">Select character</button></div><div class="hand-grid" id="hand"></div></section>
+            <div class="action-footer"><span id="action-hint"></span><button class="button primary pass-button" id="pass-button" disabled><span data-icon="pass"></span>Pass priority<span class="keyboard-key">Space</span></button></div>
+          </div>
+          
         </div>
         
       </section>
@@ -61,7 +62,7 @@
     </main>
   </div>
   <dialog id="modal"><div id="modal-content"></div></dialog>
-  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="toast" class="toast hidden" role="status"></div><div id="attack-preview" class="attack-preview" role="tooltip" hidden></div>
   <noscript><p class="noscript">Enable JavaScript to enter the OSJA arena.</p></noscript>
 </body>
 </html>
