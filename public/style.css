@@ -41,12 +41,12 @@ main{width:min(1220px,100%);margin:0 auto;padding-inline:clamp(14px,3vw,30px)}
 .shell{padding-bottom:0}.rail{width:100%;max-width:100%;gap:clamp(8px,2vw,28px)}.rail-nav{min-width:0;max-width:100%;flex-wrap:wrap}.brand-mark{margin:0!important;flex-shrink:0}
 .match-sidebar{position:relative;inset:auto;display:flex;flex-direction:row;align-items:flex-start;justify-content:space-between;gap:12px;margin:12px 0 10px;padding:0 12px;width:100%;max-width:100%;height:auto;min-width:0;z-index:10}
 .battle-drawer{min-width:0;max-width:calc(50% - 6px)}.battle-drawer>summary{min-height:32px;max-width:100%;gap:6px;white-space:nowrap;overflow:hidden}.battle-drawer>summary #stack-preview{min-width:0;max-width:130px;overflow:hidden;text-overflow:ellipsis}
-.drawer-panel{width:min(310px,calc(100vw - 56px));max-width:calc(100vw - 56px);max-height:340px;bottom:calc(100% + 10px);left:0;right:auto;overflow:auto;overscroll-behavior:contain}.match-drawer .drawer-panel{right:0;left:auto}.battle-drawer.opens-down .drawer-panel{top:calc(100% + 10px);bottom:auto}.drawer-panel .windows-panel{min-height:0;padding:0}
+.battle-drawer[open]{flex:1;min-width:0;max-width:none}.battle-drawer>summary{width:max-content;max-width:100%}.match-drawer>summary,.match-drawer .drawer-panel{margin-inline-start:auto}.drawer-panel{position:static;width:min(310px,100%);max-width:100%;max-height:min(230px,36vh);margin-top:6px;overflow:auto;overscroll-behavior:contain}.drawer-panel .windows-panel{min-height:0;padding:0}
 .phase-strip{margin:0 0 7px;min-width:0;gap:4px}.phase-strip .phase-step{min-width:0;white-space:nowrap}.arena-panel{margin:0;max-width:100%}.arena-top,.arena-bottom{left:12px;right:12px}.hero-info{min-width:0!important;overflow-wrap:anywhere}.hand-grid{padding:5px 2px 8px;max-width:100%;min-width:0}.hand-grid .ability-card{min-width:100px}.action-footer{padding:0 2px 6px;min-width:0}
 dialog{max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain}.modal-body{min-width:0;overflow-wrap:anywhere}
 .attack-preview{position:fixed;z-index:25;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:12px 14px;background:#232734;border:1px solid #b5a479;color:#f0e9dd;pointer-events:none;overflow:auto;overflow-wrap:anywhere;font-size:13px;line-height:1.45}.attack-preview[hidden]{display:none}.attack-preview>strong{display:block;font-size:14px;color:#e9cf9b}.attack-preview p{margin:6px 0}.preview-keywords{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 0}.stack-item .preview-keywords,.build-card .preview-keywords{padding:0 0 5px}.build-card .preview-keywords{margin:0 10px 8px}
 @media(max-width:700px){main{padding-inline:14px}.rail{height:auto;min-height:49px;justify-content:center;gap:6px;padding:5px 8px}.rail-nav{justify-content:center;max-width:100%;gap:3px}.rail-item{padding:7px 8px}.match-sidebar{padding-inline:8px;margin:10px 0 8px;gap:8px}.battle-drawer{max-width:calc(50% - 4px)}.battle-drawer>summary #stack-preview{max-width:72px}.phase-strip{flex-wrap:wrap;justify-content:center;min-height:30px;height:auto}.phase-step{padding:3px 4px;font-size:9px}.mage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:360px){main{padding-inline:10px}.rail-item svg{display:none}.rail-item{padding-inline:6px}.match-sidebar{padding-inline:6px}.battle-drawer>summary #stack-preview{max-width:50px}.drawer-panel{width:calc(100vw - 44px);max-width:calc(100vw - 44px)}.phase-step{font-size:8px}}
+@media(max-width:360px){main{padding-inline:10px}.rail-item svg{display:none}.rail-item{padding-inline:6px}.match-sidebar{padding-inline:6px}.battle-drawer>summary #stack-preview{max-width:50px}.phase-step{font-size:8px}}
 
 /* Rules reference and local build tools */
 .guide-tabs{display:flex;gap:8px;margin:0 0 18px}.guide-tabs button{border:1px solid #505467;background:#242735;color:#b9bbc8;padding:9px 14px;font-weight:600;cursor:pointer}.guide-tabs button.active{border-color:#d6bb84;color:#f1dca4;background:#353440}
@@ -112,6 +112,8 @@ dialog[data-kind="target"] .modal-footer{position:sticky;bottom:0;background:#21
 #hand-help:empty{display:none}
 #change-character{color:#dec18a;font-size:11px;cursor:pointer;padding:3px 6px}
 .hero .fighter-sprite,.hero .hero-info{cursor:pointer}
+button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
+.monster-lane:empty{pointer-events:none}
 .hero .fighter-sprite:focus-visible{outline:2px solid #e8c98d;outline-offset:3px}
 .hero.character-selected .fighter-shadow{background:#e8c98d78;border:1px solid #e8c98d}
 .enemy.character-selected .fighter-shadow{background:#d9817f78;border-color:#ffb1a6}

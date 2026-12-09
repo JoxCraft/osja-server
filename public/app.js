@@ -118,7 +118,18 @@ function heroInfo(p,mine){
  const effects=[];if(p.rage)effects.push('+'+p.rage+' Rage');if(p.spott)effects.push('Taunt');if(p.shields)effects.push(p.shields+' shield');if(p.secret_count)effects.push(p.secret_count+' secret'+(p.secret_count===1?'':'s'));
  return '<div class="hero-name">'+escape(p.name)+(mine?'<span class="you-tag">YOU</span>':'')+'</div><div class="hp-row">'+Math.max(0,p.hp)+' <small>/ '+p.max+' HP</small></div><div class="hp-track"><div class="hp-fill" style="width:'+Math.max(0,Math.min(100,p.hp/p.max*100))+'%"></div></div><div class="hero-status">'+effects.map(escape).join(' · ')+'</div>';
 }
-function updateHero(p,mine){const el=$(mine?'#friend-hero':'#enemy-hero'),id=mine?myMage():validMage(S.peerMage);if(el.dataset.mage!==id||!el.querySelector('.fighter-sprite')){el.dataset.mage=id;el.innerHTML='<div class="hero-info"></div><div class="fighter-sprite">'+fighter(id,!mine)+'</div><span class="fighter-shadow"></span>';}const info=heroInfo(p,mine);if(el.dataset.info!==info||!el.querySelector('.hero-info').innerHTML){el.querySelector('.hero-info').innerHTML=info;el.dataset.info=info;}}
+function updateHero(p,mine){
+ const el=$(mine?'#friend-hero':'#enemy-hero'),id=mine?myMage():validMage(S.peerMage);
+ if(el.dataset.mage!==id||!el.querySelector('button.fighter-sprite')){
+  el.dataset.mage=id;
+  el.innerHTML='<div class="hero-info"></div><button type="button" class="fighter-sprite">'+fighter(id,!mine)+'</button><span class="fighter-shadow"></span>';
+ }
+ const info=heroInfo(p,mine);
+ if(el.dataset.info!==info||!el.querySelector('.hero-info').innerHTML){
+  el.querySelector('.hero-info').innerHTML=info;
+  el.dataset.info=info;
+ }
+}
 const creatureTypes=new Map();
 function updateMonsters(side,p){const lane=$('#'+side+'-monsters'),existing=new Map([...lane.children].map(e=>[e.dataset.visual,e]));const present=new Set();for(const [j,m] of p.monsters.entries()){const id=String(m.visual_id??p.pid+'-'+j);present.add(id);let el=existing.get(id);const kind=creatureTypes.get(id)||creatureKind(m);creatureTypes.set(id,kind);if(!el){el=document.createElement('button');el.className='monster-token';el.dataset.visual=id;el.innerHTML='<span class="monster-sprite">'+monsterArt(kind)+'</span><span class="monster-stats"></span>';lane.append(el);if(S.state?.phase===2)el.classList.add('summoning');}el.dataset.monster=j;el.dataset.pid=p.pid;el.classList.toggle('selected',S.selectedChar.kind==='monster'&&S.selectedChar.pid===p.pid&&S.selectedChar.index===j);el.title=m.name+' · '+m.hp+' HP'+(m.spott?' · Taunt':'');el.querySelector('.monster-stats').textContent=m.hp+' HP'+(m.spott?' · Taunt':'');}
  for(const [id,el] of existing)if(!present.has(id)&&!el.classList.contains('dying')){el.classList.add('dying');el.disabled=true;el.removeAttribute('data-monster');setTimeout(()=>{el.remove();creatureTypes.delete(id);},500);}
@@ -139,6 +150,8 @@ function selectCharacter(pid,kind='player',index){
  if(kind==='monster'){const m=player.monsters[index];if(!m)return;S.selectedChar={pid,kind,index,visualId:m.visual_id};}
  else S.selectedChar={pid,kind:'player'};
  hidePreview();renderHand(S.state);
+ $('#hand').scrollLeft=0;
+ $('#hand-title').scrollIntoView({block:'nearest'});
 }
 function hiddenCount(character){return Math.max(0,(character.attack_count??character.attacks.length)-character.attacks.length);}
 function lockedCard(){return '<div class="locked-card" role="img" aria-label="Unknown ability"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="13" width="18" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 13V9a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 19v4" stroke="currentColor" stroke-width="2"/></svg><span>Unknown</span></div>';}
@@ -152,10 +165,10 @@ function renderHand(state){
  $('#hand-title').firstChild.textContent=own&&!monster?'Your abilities ':monster?state.players[character.pid].name+' · '+character.name+' ':character.name+'’s abilities ';
  $('#hand-help').textContent=own?(monster?'Ally':''):'Opponent · read-only';
  $('#hand-help').classList.toggle('opponent-label',!own);
- const ret=$('#change-character');ret.classList.toggle('hidden',!back);ret.textContent='Your mage';
+ const ret=$('#change-character');ret.classList.remove('hidden');ret.textContent=back?'Your mage':'Inspect opponent';
  for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
   const el=$('#'+side+'-hero'),sprite=el.querySelector('.fighter-sprite'),active=!monster&&p.pid===character.pid;
-  el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('role','button');sprite.tabIndex=0;sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}
+  el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}
   for(const token of $('#'+side+'-monsters').querySelectorAll('[data-monster]')){
    const selected=monster&&Number(token.dataset.pid)===character.pid&&Number(token.dataset.monster)===S.selectedChar.index;
    token.classList.toggle('selected',selected);token.setAttribute('aria-pressed',String(selected));token.setAttribute('aria-label','View '+p.name+'’s monster '+(Number(token.dataset.monster)+1)+' abilities');
@@ -257,10 +270,12 @@ document.addEventListener('pointerout',e=>{const c=e.target.closest?.('#hand .ab
 document.addEventListener('focusin',e=>{const c=e.target.closest?.('#hand .ability-card');if(c)showPreview(c);});
 document.addEventListener('focusout',e=>{if(e.target===previewCard)hidePreview();});
 document.addEventListener('click',e=>{if(e.target.closest?.('#hand .ability-card'))hidePreview();});
-function fitDrawers(){for(const d of [$('#stack-drawer'),$('#match-drawer')]){if(!d?.open)continue;const panel=d.querySelector('.drawer-panel'),r=d.querySelector('summary').getBoundingClientRect(),vh=window.innerHeight,edge=12,gap=10;const above=r.top-edge-gap,below=vh-r.bottom-edge-gap,up=above>=Math.min(230,below)||above>=below;d.classList.toggle('opens-down',!up);panel.style.maxHeight=Math.max(0,Math.min(340,up?above:below))+'px';}}
-for(const d of [$('#stack-drawer'),$('#match-drawer')])d.addEventListener('toggle',()=>{if(d.open){const other=d.id==='stack-drawer'?$('#match-drawer'):$('#stack-drawer');other.open=false;fitDrawers();}});
-window.addEventListener('resize',()=>{fitDrawers();if(previewCard)positionPreview();});
-window.addEventListener('scroll',()=>{fitDrawers();if(previewCard)positionPreview();},{capture:true,passive:true});
+for(const id of ['stack-drawer','match-drawer']){
+ const drawer=$('#'+id),other=$('#'+(id==='stack-drawer'?'match-drawer':'stack-drawer'));
+ drawer.addEventListener('toggle',()=>{if(drawer.open)other.open=false;});
+}
+window.addEventListener('resize',()=>{if(previewCard)positionPreview();});
+window.addEventListener('scroll',()=>{if(previewCard)positionPreview();},{capture:true,passive:true});
 const fxTimers=new WeakMap();
 function motion(el,cls,duration=720){if(!el)return;let timers=fxTimers.get(el);if(!timers){timers=new Map();fxTimers.set(el,timers);}clearTimeout(timers.get(cls));el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);timers.set(cls,setTimeout(()=>{el.classList.remove(cls);timers.delete(cls);},duration));}
 function actor(side,id){return id!=null?$('#'+side+'-monsters').querySelector('[data-visual="'+String(id).replace(/[^0-9-]/g,'')+'"] .monster-sprite'):$('#'+side+'-hero .fighter-sprite');}
@@ -525,8 +540,15 @@ document.addEventListener('click',e=>{
   }
   const monster=e.target.closest('[data-monster]');if(monster&&S.state)selectCharacter(Number(monster.dataset.pid),'monster',Number(monster.dataset.monster));
 });
-for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){const el=$('#'+id);const select=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};el.onclick=select;el.onkeydown=e=>{if(e.target.matches('.fighter-sprite')&&['Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();select();}};}
-$('#change-character').onclick=()=>{if(S.state)selectCharacter(S.state.viewer);};
+for(const [id,own] of [['friend-hero',true],['enemy-hero',false]]){
+ $('#'+id).onclick=()=>{if(S.state)selectCharacter(own?S.state.viewer:1-S.state.viewer);};
+}
+$('#change-character').onclick=()=>{
+ if(!S.state)return;
+ const {viewer}=S.state;
+ const viewingOwnMage=S.selectedChar.pid===viewer&&S.selectedChar.kind==='player';
+ selectCharacter(viewingOwnMage?1-viewer:viewer);
+};
 $('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
 $('#settings-button').onclick=openSettings;$('#profile-button').onclick=openSettings;$('#quick-rules').onclick=()=>showView('rules');
 $('#room-code').onclick=copyInvite;
