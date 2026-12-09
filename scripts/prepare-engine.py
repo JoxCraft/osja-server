@@ -126,6 +126,20 @@ completed = completed.replace(summon, '''def summon_monster(lobby: Lobby, monste
 
 def monster(lobby: Lobby, owner: Spieler | Monster, angriff: int, leben: int, spott: bool = 0):
     summon_monster(lobby,''', 1)
+# End-of-opponent-turn secrets must already be held when the turn changes.
+secret_fields = '    mod: int = 0\n\n\n@dataclass(frozen=True)\nclass Keyword:'
+assert secret_fields in completed
+completed = completed.replace(secret_fields, secret_fields.replace(
+    '    mod: int = 0\n', '    mod: int = 0\n    acquired_at: int = -1\n'), 1)
+grant_secret = '    target.stats.geheimnisse.append(copy.deepcopy(secret))'
+assert grant_secret in completed
+completed = completed.replace(grant_secret, '''    gained = copy.deepcopy(secret)
+    gained.acquired_at = lobby.turntime
+    target.stats.geheimnisse.append(gained)''', 1)
+no_damage_check = 'if geheimnis.trigger == 2:'
+assert completed.count(no_damage_check) == 4
+completed = completed.replace(no_damage_check,
+                              'if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:')
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 

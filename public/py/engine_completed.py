@@ -9,6 +9,7 @@ class Geheimnis:
     attacke: Attacke
     trigger: int = 4  #0, before attack 1,after attack 2,no dmg eot 3, begin of turn 4 else
     mod: int = 0
+    acquired_at: int = -1
 
 
 @dataclass(frozen=True)
@@ -528,12 +529,12 @@ async def passen(lobby: Lobby):
                         #check eot no dmg secret trigger
                         if not pl.stats.took_dmg_this_turn:
                             for geheimnis in pl.stats.geheimnisse:
-                                if geheimnis.trigger == 2:
+                                if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                     await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
                             if not mon.stats.took_dmg_this_turn:
                                 for geheimnis in mon.stats.geheimnisse:
-                                    if geheimnis.trigger == 2:
+                                    if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                         await execute_geheimnis(lobby, geheimnis, mon)
                         #reset no dmg of other player
                         lobby.clients[lobby.starting - 1].spieler.stats.took_dmg_this_turn = False
@@ -575,12 +576,12 @@ async def passen(lobby: Lobby):
                         # check eot no dmg secret trigger
                         if not pl.stats.took_dmg_this_turn:
                             for geheimnis in pl.stats.geheimnisse:
-                                if geheimnis.trigger == 2:
+                                if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                     await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
                             if not mon.stats.took_dmg_this_turn:
                                 for geheimnis in mon.stats.geheimnisse:
-                                    if geheimnis.trigger == 2:
+                                    if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                         await execute_geheimnis(lobby, geheimnis, mon)
                         # reset no dmg of other player
                         lobby.clients[lobby.starting].spieler.stats.took_dmg_this_turn = False
@@ -895,7 +896,9 @@ async def all_damage(lobby: Lobby, damage: int, attacke: AttackeEingesetzt):
 
 async def add_secret_to_secrets(lobby: Lobby, target: Spieler | Monster, secret: Geheimnis):
     await lobby.clients[target.spieler_id].client.message("Neu: " + secret.attacke.name)
-    target.stats.geheimnisse.append(copy.deepcopy(secret))
+    gained = copy.deepcopy(secret)
+    gained.acquired_at = lobby.turntime
+    target.stats.geheimnisse.append(gained)
 
 
 def add_wut(target: Spieler | Monster, mod: int):

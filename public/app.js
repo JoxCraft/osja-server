@@ -548,7 +548,9 @@ function chooseUI(kind,state){
       }).join('');
     }
     const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
-    openModal('target',modalHeader(title,'',false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
+    const secret=state.target_secret;
+    const subtitle=secret?`${escape(secret.name)} triggered · ${escape(secret.description)}`:'';
+    openModal('target',modalHeader(title,subtitle,false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':''}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
     $$('[data-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.target)];finish({pid:p.pid,kind:p.kind,index:p.index});});
     $$('[data-stack]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.stack)));
     $$('[data-ability-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.character)];finish({char:{pid:p.pid,kind:p.kind,index:p.index},ab_id:Number(b.dataset.abilityTarget)});});

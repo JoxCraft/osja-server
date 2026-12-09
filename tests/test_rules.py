@@ -121,6 +121,34 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_no_damage_secret_gained_at_turn_boundary_waits_for_the_next_opposing_turn(self):
+        for boundary, pid in ((5, 1), (10, 0)):
+            for index in (1, 3, 5):
+                for scheduled in (False, True):
+                    with self.subTest(boundary=boundary, secret=index+1, scheduled=scheduled):
+                        g, mage, enemy = game(ext)
+                        owner, opponent = (mage, enemy) if pid == 0 else (enemy, mage)
+                        owner.stop_start = True
+                        async def choose():
+                            return opponent
+                        g.clients[pid].client.getcharactertarget = choose
+                        g.turntime = boundary - 1
+                        secret = ext.all_geheimnisse[index]
+                        if scheduled:
+                            grant = ext.AttackeEingesetzt(ext.geheimnis8, owner)
+                            g.events.append(ext.Event(boundary, grant))
+                        else:
+                            await ext.add_secret_to_secrets(g, owner, ext.all_geheimnisse[7])
+                        with patch.object(ext, 'get_rnd_secrt', return_value=secret):
+                            await ext.passen(g)
+                        self.assertEqual(g.turntime, boundary)
+                        self.assertEqual([held.attacke.name for held in owner.stats.geheimnisse], [secret.attacke.name])
+                        self.assertNotIn(secret.attacke.name, [fired.attacke.name for fired in owner.stats.ausgelöst])
+                        while g.turntime < boundary + 10:
+                            await ext.passen(g)
+                        self.assertEqual(owner.stats.geheimnisse, [])
+                        self.assertIn(secret.attacke.name, [fired.attacke.name for fired in owner.stats.ausgelöst])
+
     async def test_lebenslehre_teaches_only_if_recipient_survives_the_response(self):
         for killed_in_response in (True, False):
             with self.subTest(killed_in_response=killed_in_response):
@@ -469,6 +497,30 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(opponent['players'][0]['secrets'],[])
         self.assertEqual(opponent['players'][0]['monsters'][0]['secrets'],[])
         self.assertFalse(any(line.startswith('New secret') for line in opponent['log']))
+
+    async def test_secret_effect_is_sent_only_with_its_target_prompt(self):
+        for module, mode in ((eng, 'original'), (ext, 'completed')):
+            with self.subTest(mode=mode), patch.object(bridge, 'eng', module):
+                await bridge.start(['Alpha', 'Beta'], mode)
+                await self.make_ready()
+                owner = bridge.game.clients[1].spieler
+                captured = []
+                class Selection:
+                    async def choose(self, pid, kind, payload):
+                        captured.append((pid, kind, json.loads(payload)))
+                        return json.dumps({'pid': 1, 'kind': 'player'})
+                secret = module.all_geheimnisse[3]
+                await module.add_secret_to_secrets(bridge.game, owner, secret)
+                with patch.object(bridge, 'js', Selection()):
+                    await module.execute_geheimnis(bridge.game, owner.stats.geheimnisse[0], owner)
+                    await bridge.game.clients[1].client.getcharactertarget()
+                self.assertEqual(captured[0][:2], (1, 'character'))
+                self.assertEqual(captured[0][2]['target_secret'], {
+                    'name': 'Secret 4', 'description': bridge.SECRET_SUMMARIES[3],
+                })
+                self.assertNotIn('target_secret', captured[1][2])
+                self.assertNotIn('target_secret', bridge.snapshot(0))
+                self.assertIsNone(bridge.game.clients[0].client.pending_secret_target)
 
     async def test_stack_monster_names_survive_death_checkpoint_and_revival(self):
         await self.make_ready()

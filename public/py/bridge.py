@@ -49,21 +49,30 @@ def effect_copy(attack):
         return attack.name.replace('Zauberkunstück - Teil ', 'Zauberkunststück - Part '), 'Gain one of Secrets 1–7. Its current effect is known to the owner.'
     return EVENT_COPY.get(attack.name, (attack.name, attack.text))
 
-def engine_message(text):
+SECRET_TARGET_NOTICE = 'Frage nach Zielen für '
+
+def secret_target_attack(text):
+    if not text.startswith(SECRET_TARGET_NOTICE):
+        return None
+    return next((secret.attacke for secret in eng.all_geheimnisse
+                 if text.startswith(f'{SECRET_TARGET_NOTICE}{secret.attacke.name} (')), None)
+
+def engine_message(text, secret_target=None):
     if text == 'Lobby ist bereits voll':
         return 'This room is full.'
     if text == 'Attacke nicht einsetzbar – kein Priority':
         return 'Wait for your priority.'
     if text.startswith('Attacke nicht einsetzbar'):
         return 'That ability is unavailable in this timing window.'
-    if text.startswith(('Neu: ', 'Frage nach Zielen für ', 'Teil ')):
+    if secret_target is not None:
+        name, _ = effect_copy(secret_target)
+        owner = text.removeprefix(f'{SECRET_TARGET_NOTICE}{secret_target.name} (')
+        return f'Choosing targets for {name.lower()} ({owner}'
+    if text.startswith(('Neu: ', 'Teil ')):
         for secret in eng.all_geheimnisse:
             name, description = effect_copy(secret.attacke)
             if text == 'Neu: ' + secret.attacke.name:
                 return f'New {name.lower()} · {description}'
-            target_prefix = 'Frage nach Zielen für ' + secret.attacke.name + ' ('
-            if text.startswith(target_prefix):
-                return f'Choosing targets for {name.lower()} ({text[len(target_prefix):]}'
             part, sep, body = text.partition(': ')
             if part.startswith('Teil ') and sep and body == secret.attacke.text:
                 return f'Part {part[5:]} · {name}. {description}'
@@ -82,11 +91,20 @@ class Client:
         self.targeting_split = False
         self.character_asks = 0
         self.original_friendly_ability_pid = None
-    async def message(self, text): note(self.pid, engine_message(text))
+        self.pending_secret_target = None
+    async def message(self, text):
+        attack = secret_target_attack(text)
+        if attack is not None and any(attack.targets) and game is not None and game.priority == self.pid:
+            name, description = effect_copy(attack)
+            self.pending_secret_target = dict(name=name, description=description)
+        note(self.pid, engine_message(text, attack))
     async def win(self): return True
     async def choose(self, kind, copy_targets=None):
         if js is None: raise RuntimeError('No selection client')
         state = snapshot(self.pid)
+        if self.pending_secret_target is not None:
+            state['target_secret'] = self.pending_secret_target
+            self.pending_secret_target = None
         if copy_targets is not None:
             state['copy_targets'] = copy_targets
         result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
