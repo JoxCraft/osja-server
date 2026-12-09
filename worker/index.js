@@ -26,7 +26,7 @@ export async function api(request, env) {
   if (request.method !== 'POST') return json({error:'Method not allowed'},405);
   const origin = request.headers.get('origin');
   if (origin && origin !== new URL(request.url).origin) return json({error:'Origin not allowed'},403);
-  if (!env.ABLY_API_KEY) return json({error:'Online rooms are not configured on this preview. Practice is available.'},503);
+  if (!env.ABLY_API_KEY) return json({error:'Online rooms are not configured on this deployment.'},503);
   if (Number(request.headers.get('content-length')) > 4096) return json({error:'Request too large'},413);
   const raw = await request.text();
   if (raw.length > 4096) return json({error:'Request too large'},413);
@@ -63,6 +63,7 @@ export default {
     const path=new URL(request.url).pathname;
     try {
       if (path.startsWith('/api/')) return await api(request,env);
+      if (path==='/rules.html') return Response.redirect(new URL('/?view=guide',request.url),302);
       const file=ASSETS[path==='/'?'/index.html':path];
       if (!file) return new Response('Not found',{status:404});
       return new Response(file.body, {headers:{

@@ -25,6 +25,12 @@ assert "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])" in complet
 completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\")", 1)
 assert "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)" in completed
 completed = completed.replace("case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)", "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)\n                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):\n                                block(lobby, atk.t_stk, 50)", 1)
+assert "    nodmg: bool = False\n\n\n@dataclass\nclass Stack:" in completed
+completed = completed.replace("    nodmg: bool = False\n\n\n@dataclass\nclass Stack:", "    nodmg: bool = False\n    played_keywords: list[str] | None = None  # Display-only snapshot at cast time.\n\n\n@dataclass\nclass Stack:", 1)
+assert "                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):" in completed
+completed = completed.replace("                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", "                e_atk.played_keywords = sorted(k.name for k in keys)\n                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", 1)
+assert "                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)" in completed
+completed = completed.replace("                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", "                                        e_atk.played_keywords = sorted(k.name for k in keys)\n                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 

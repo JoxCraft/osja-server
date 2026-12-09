@@ -121,6 +121,17 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
 
+    async def test_played_keywords_preserved_after_cast(self):
+        g,a,b=game(ext)
+        b.stop_react=True
+        ab=ext.AttackeBesitz(ext.Messerstich);a.stats.attacken=[ab]
+        ab.x_keywords.append(ext.Schnell)
+        await ext.attacke_einsetzen(g,a,ab,t_1=b)
+        ab.x_keywords.clear()
+        self.assertEqual(set(g.stack.attacken[-1].played_keywords),{'Extra','Schnell'})
+
+
+
     async def test_shield_sword_without_pending_target(self):
         for resolved_history in (False, True):
             g,a,b=game(ext)

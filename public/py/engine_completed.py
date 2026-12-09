@@ -91,6 +91,7 @@ class AttackeEingesetzt:
     t_stk: int | None = None  #Stacktarget
     t_2: Spieler | Monster | None = None  #Charaktertarget 2 / Optional
     nodmg: bool = False
+    played_keywords: list[str] | None = None  # Display-only snapshot at cast time.
 
 
 @dataclass
@@ -774,6 +775,7 @@ async def attacke_einsetzen(lobby: Lobby, owner: Spieler | Monster, attacke: Att
                 else:
                     e_atk = AttackeEingesetzt(attacke=attacke.attacke, owner=owner,
                                               t_1=t_1, t_atk=t_atk, t_stk=t_stk, t_2=t_2)
+                e_atk.played_keywords = sorted(k.name for k in keys)
                 if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):
                     lobby.clients[id - 1].spieler.atk_known.append(attacke)
                 lobby.stack.attacken.append(e_atk)
@@ -1117,6 +1119,7 @@ async def attacken_ausführen(lobby: Lobby):
                                         else:
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d)
+                                        e_atk.played_keywords = sorted(k.name for k in keys)
                                         lobby.stack.attacken.append(e_atk)
                                         await attacken_ausführen(lobby)
                                     else:

@@ -67,6 +67,9 @@ def resolve_char(desc):
 
 def available(owner,ab):
     if game.phase!=2 or game.priority != owner.spieler_id: return False
+    targets=ab.attacke.targets
+    if targets[2] and not any((targets[0],targets[1],targets[3])) and not any(a.ausgeführt == 0 for a in game.stack.attacken):
+        return False
     myturn=eng.is_my_turn(game,owner)
     used=owner.stats.atk_eingesetzt
     return eng.is_possible(set(ab.attacke.keywords)|set(ab.x_keywords),game.turntime//5-ab.last_used//5,
@@ -122,7 +125,7 @@ def snapshot(viewer=0):
         stack=[dict(index=i,name=a.attacke.name,text=a.attacke.text,owner=a.owner.spieler_id,
                     owner_label=label(a.owner),target=label(a.t_1),status=a.ausgeführt,type=a.attacke.type,
                     source_id=id(a.owner) if a.owner.is_monster else None,
-                    keywords=list(dict.fromkeys([k.name for k in a.attacke.keywords]+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
+                    keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
                for i,a in enumerate(game.stack.attacken)])
 
 async def start(names, selected_mode='completed', is_practice=False):
