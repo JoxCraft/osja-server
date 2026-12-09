@@ -124,3 +124,13 @@ dialog[data-kind="target"] .modal-footer{position:sticky;bottom:0;background:#21
 .hand-empty{padding:10px;color:#b9bbc8;font-size:12px}
 #action-hint:empty{display:none}
 @media(max-width:700px){.locked-card{flex:0 0 107px;min-height:119px}.in-duel .hand-section .section-heading{gap:5px}}
+
+.secret-reference{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;grid-column:1/-1;width:100%}
+.secret-entry{display:flex;align-items:flex-start;gap:12px;padding:12px;background:#282c39;border:1px solid #494d5d;min-width:0}
+.secret-number{display:grid;place-items:center;flex:0 0 30px;height:30px;background:#403548;border:1px solid #7d667f;color:#e0bbde;font-size:13px;font-weight:650}
+.secret-entry h3{margin:0 0 4px;font-size:13px;color:#e5c98d}
+.secret-entry p{margin:3px 0;font-size:12px;color:#e0d9ce;line-height:1.45}
+.secret-entry p.secret-trigger{color:#acafbd}
+.secret-rules{margin-top:12px;max-width:950px}
+.secret-rules>.secret-reference{margin-top:12px}
+@media(max-width:600px){.secret-reference{grid-template-columns:1fr}}
