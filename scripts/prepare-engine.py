@@ -12,10 +12,23 @@ completed = source.replace('case "Zellteilung":\n                            pas
                             completed_summon_twins(lobby, atk)''')
 completed = completed.replace('case "Schuss und Schlag":\n                            pass', '''case "Schuss und Schlag" | "Schuss und Schlag (WIP)":
                             await completed_split_strike(lobby, atk)''')
+# Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.
+assert "t_2: bool = False):\n    old_prio = lobby.priority" in completed
+completed = completed.replace("t_2: bool = False):\n    old_prio = lobby.priority", "t_2: bool = False, optional_stack: bool = False):\n    old_prio = lobby.priority", 1)
+assert "    if t_stk:\n        c = await client.getstacktarget()" in completed
+completed = completed.replace("    if t_stk:\n        c = await client.getstacktarget()", "    if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):\n        c = await client.getstacktarget()", 1)
+assert "l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)" in completed
+completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\")\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
+assert "l_ask[0], l_ask[1], l_ask[2], l_ask[3])" in completed
+completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\")", 1)
+assert "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])" in completed
+completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\")", 1)
+assert "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)" in completed
+completed = completed.replace("case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)", "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)\n                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):\n                                block(lobby, atk.t_stk, 50)", 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 
-# Completed mode only. Existing resolved ability handlers above are preserved.
+# Completed mode only. Includes the optional stack target for Schild und Schwert.
 async def completed_cell_division(lobby, atk):
     target = atk.t_1
     if target is None or not target.is_monster or target.spieler_id != atk.owner.spieler_id:

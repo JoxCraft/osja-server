@@ -368,7 +368,7 @@ lobbies = []
 
 
 async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
-                      t_2: bool = False):
+                      t_2: bool = False, optional_stack: bool = False):
     old_prio = lobby.priority
     lobby.priority = [index for index, element in enumerate(lobby.clients) if element.client == client][0]
     a: Spieler | Monster | None
@@ -383,7 +383,7 @@ async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = Fal
                 lobby.clients[lobby.priority - 1].spieler.atk_known.append(b)
     elif t_1:
         a = await client.getcharactertarget()
-    if t_stk:
+    if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
         c = await client.getstacktarget()
     if t_2:
         d = await client.getcharactertarget()
@@ -395,7 +395,7 @@ async def attacke_gewählt(lobby: Lobby, owner: Spieler | Monster, attacke: Atta
     if lobby.phase == 2:
         l = attacke.attacke.targets
         t_1, t_atk, t_stk, t_2 = await ask_targets(lobby, lobby.clients[owner.spieler_id].client, l[0], l[1], l[2],
-                                                   l[3])
+                                                   l[3], optional_stack=attacke.attacke.name == "Schild und Schwert")
         await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)
 
 
@@ -1038,7 +1038,8 @@ async def attacken_ausführen(lobby: Lobby):
                                 l_ask = dupe.attacke.targets
                                 t_1, t_atk, t_stk, t_2 = await ask_targets(lobby,
                                                                            lobby.clients[atk.owner.spieler_id].client,
-                                                                           l_ask[0], l_ask[1], l_ask[2], l_ask[3])
+                                                                           l_ask[0], l_ask[1], l_ask[2], l_ask[3],
+                                                                           optional_stack=dupe.attacke.name == "Schild und Schwert")
                                 a_e = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
                                                         t_atk=t_atk, t_stk=t_stk, t_2=t_2)
                                 a_e2 = AttackeEingesetzt(attacke=dupe.attacke, owner=atk.owner, t_1=t_1,
@@ -1107,7 +1108,8 @@ async def attacken_ausführen(lobby: Lobby):
                                         t_atk.n_used += 1
                                         a,b,c,d = await ask_targets(lobby,client=lobby.clients[atk.owner.spieler_id].client,
                                                           t_1=t_atk.attacke.targets[0],t_atk=t_atk.attacke.targets[1],
-                                                          t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])
+                                                          t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],
+                                                          optional_stack=t_atk.attacke.name == "Schild und Schwert")
                                         if kein_Schaden in keys:
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d,
@@ -1197,7 +1199,9 @@ async def attacken_ausführen(lobby: Lobby):
                                 await add_secret_to_secrets(lobby, atk.owner, scrt)
                         case "Schild und Schwert":
                             await damage(lobby, 50, atk)
-                            block(lobby, atk.t_stk, 50)
+                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)
+                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):
+                                block(lobby, atk.t_stk, 50)
                         case "Schnell":
                             end_time = ((lobby.turntime + 1) // 5) * 5 + 3
                             lobby.events.append(
@@ -1361,7 +1365,7 @@ async def attacken_ausführen(lobby: Lobby):
                 else:
                     break
 
-# Completed mode only. Existing resolved ability handlers above are preserved.
+# Completed mode only. Includes the optional stack target for Schild und Schwert.
 async def completed_cell_division(lobby, atk):
     target = atk.t_1
     if target is None or not target.is_monster or target.spieler_id != atk.owner.spieler_id:

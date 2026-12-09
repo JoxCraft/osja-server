@@ -120,6 +120,35 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+
+    async def test_shield_sword_without_pending_target(self):
+        for resolved_history in (False, True):
+            g,a,b=game(ext)
+            if resolved_history:
+                g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schwertschlag,b,t_1=a,ausgeführt=1))
+            async def choose_character(): return b
+            async def forbidden_stack_prompt(): self.fail('No pending stack target should be requested')
+            g.clients[0].client.getcharactertarget=choose_character
+            g.clients[0].client.getstacktarget=forbidden_stack_prompt
+            ab=ext.AttackeBesitz(ext.Schild_und_Schwert);a.stats.attacken=[ab]
+            await ext.attacke_gewählt(g,a,ab)
+            self.assertEqual((a.stats.leben,b.stats.leben,ab.n_used),(500,450,1))
+            self.assertIsNone(g.stack.attacken[-1].t_stk)
+
+    async def test_shield_sword_with_pending_target(self):
+        g,a,b=game(ext)
+        g.reaktion=True
+        pending=ext.AttackeEingesetzt(ext.Schwertschlag,b,t_1=a)
+        g.stack.attacken.append(pending)
+        async def choose_character(): return b
+        async def choose_stack(): return 0
+        g.clients[0].client.getcharactertarget=choose_character
+        g.clients[0].client.getstacktarget=choose_stack
+        ab=ext.AttackeBesitz(ext.Schild_und_Schwert);a.stats.attacken=[ab]
+        await ext.attacke_gewählt(g,a,ab)
+        self.assertEqual((a.stats.leben,b.stats.leben,pending.mod),(450,450,-50))
+
+
     async def test_split_overkill(self):
         g,a,b=game(ext);ext.monster(g,b,0,50)
         g.stack.attacken.append(ext.AttackeEingesetzt(ext.Schuss_und_Schlag,a,t_1=b.monster[0],t_2=b))
