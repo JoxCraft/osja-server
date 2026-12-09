@@ -82,12 +82,35 @@ def available(owner,ab):
         ab.n_used,any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken),
         not game.reaktion and myturn and game.turntime%5==2,myturn,not used[0],used!=(True,True))
 
+def cooldown_cycles(owner,ab):
+    """Remaining reuse cycles at the current slot, excluding priority and other play restrictions.
+
+    One cycle equals two alternating player turns. The result changes with the
+    character's slot state, exactly as the engine's last_used checks do.
+    Wachsames Auge and Waffen weg! alter last_used, so their locks use this
+    same calculation without maintaining an independent timer.
+    """
+    if game.phase != 2 or game.starting is None:
+        return 0
+    keys = set(ab.attacke.keywords) | set(ab.x_keywords)
+    if any(k.category == 2 for k in keys):
+        return 0
+    last = game.turntime // 5 - ab.last_used // 5
+    myturn = eng.is_my_turn(game,owner)
+    first_slot = not owner.stats.atk_eingesetzt[0]
+    required = 2 if first_slot or myturn else 0
+    for key in keys:
+        if key.category == 1:
+            required = max(required, 2 * key.value + (not myturn) * (2 * first_slot - 1))
+    return max(0, (required - last + 1) // 2)
+
 def ability(owner,ab):
     keys=list(dict.fromkeys([k.name for k in list(ab.attacke.keywords)+list(ab.x_keywords)]))
     limits=[k.value for k in list(ab.attacke.keywords)+list(ab.x_keywords) if k.category==0]
     bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
     return dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
-                targets=ab.attacke.targets,used=ab.n_used,limit=max(limits)+bonus if limits else None,
+                targets=ab.attacke.targets,used=ab.n_used,limit=min(limits)+bonus if limits else None,
+                cooldown=cooldown_cycles(owner,ab),
                 available=available(owner,ab),extra_info=ab.attacke.extra_info)
 
 def member(char,pid,index=None,viewer=0):

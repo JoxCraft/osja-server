@@ -255,6 +255,46 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         bridge.eng.verraten(bridge.game,observer)
         self.assertEqual(len(bridge.snapshot(1)['players'][0]['attacks']),4)
 
+
+    async def test_cooldown_and_remaining_uses_visible_on_revealed_cards(self):
+        await self.make_ready()
+        g=bridge.game
+        owner=g.clients[0].spieler
+        other=g.clients[1].spieler
+        g.turntime=2
+        super_ab=owner.stats.attacken[1]
+        super_ab.last_used=0
+        super_ab.n_used=1
+        self.assertEqual(bridge.ability(owner,super_ab)['cooldown'],3)
+        self.assertNotIn('Konter',[a['name'] for a in bridge.snapshot(1)['players'][0]['attacks']])
+        other.atk_known.append(super_ab)
+        for viewer in (0,1):
+            shown=next(a for a in bridge.snapshot(viewer)['players'][0]['attacks'] if a['name']=='Konter')
+            self.assertEqual(shown['cooldown'],3)
+        g.turntime=12
+        self.assertEqual(bridge.ability(owner,super_ab)['cooldown'],2)
+        g.turntime=32
+        self.assertEqual(bridge.ability(owner,super_ab)['cooldown'],0)
+        limited=other.stats.attacken[0]
+        limited.n_used=1
+        self.assertEqual((bridge.ability(other,limited)['used'],bridge.ability(other,limited)['limit']),(1,1))
+        other.stats.attacken.append(bridge.eng.AttackeBesitz(bridge.eng.Zweite_Chance))
+        self.assertEqual(bridge.ability(other,limited)['limit'],2)
+
+    async def test_wachsames_auge_lock_uses_engine_reuse_timing(self):
+        await self.make_ready()
+        g=bridge.game
+        a,b=[c.spieler for c in g.clients]
+        target=b.stats.attacken[0]
+        g.turntime=2
+        g.stack.attacken.append(bridge.eng.AttackeEingesetzt(bridge.eng.Attacke_blocken,a,t_1=b,t_atk=target))
+        await bridge.eng.attacken_ausführen(g)
+        a.atk_known.append(target)
+        self.assertGreater(bridge.ability(b,target)['cooldown'],0)
+        self.assertEqual(bridge.snapshot(0)['players'][1]['attacks'][0]['cooldown'],bridge.ability(b,target)['cooldown'])
+        g.turntime=target.last_used+10
+        self.assertEqual(bridge.ability(b,target)['cooldown'],0)
+
     async def test_target_visibility_in_both_snapshots(self):
         await self.make_ready()
         owner=bridge.game.clients[0].spieler

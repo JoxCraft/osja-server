@@ -86,13 +86,22 @@ function description(a){
   return descriptions[nameOf(a)]||a.text;
 }
 function keyword(k){return `<span class="keyword ${k==='Schnell'?'fast':k==='Passiv'?'passive':/malig|Super/.test(k)?'limit':k==='Extra'?'extra':''}" title="${escape(k)}">${escape(labels[k]||k)}</span>`;}
+function abilityCounters(a,context){
+ const live=context==='hand'||context==='inspect';
+ const limited=live&&Number.isFinite(a.limit),remaining=limited?Math.max(0,a.limit-(a.used||0)):null;
+ const cooldown=live&&remaining!==0?Math.max(0,Number(a.cooldown)||0):0;
+ const parts=[],status=[];
+ if(limited){const label=remaining+' of '+a.limit+' uses remaining';parts.push('<span class="use-counter '+(remaining===0?'uses-exhausted':'')+'" title="'+label+'">'+remaining+'/'+a.limit+'</span>');status.push(label);}
+ if(cooldown>0){const label='Reuse lock: '+cooldown+' cycle'+(cooldown===1?'':'s')+' remaining at current slot';parts.push('<span class="cooldown-counter" title="'+label+'"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"/></svg><span>'+cooldown+'</span></span>');status.push(label);}
+ return {html:parts.length?'<span class="card-counters">'+parts.join('')+'</span>':'',status:status.join(' · ')};
+}
 function card(a,context='hand',i=0){
   const keys=a.keywords||[],chosen=(a.type===1?S.skirmishes:S.picks).has(a.key),passive=keys.includes('Passiv');
   const playable=context==='hand'&&a.available&&!S.busy&&(!S.isOnline||S.onlinePeer);
-  const type=a.type===1?'Skirmish':'Ability';
+  const counters=abilityCounters(a,context);
   const status=passive?'Always active':a.available?'Ready to play':a.limit&&a.used>=a.limit?'Uses spent':'Timing / cooldown';
-  return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" aria-label="${escape(nameOf(a))}${context==='deck'?(chosen?', selected':', select ability'):''}">
-    <div class="card-top">${a.type===1?'<span class="card-type">Skirmish</span>':''}${context==='deck'&&chosen?'<span class="card-corner">✓</span>':`<span class="card-number">${a.limit?`${Math.max(0,a.limit-(a.used||0))} / ${a.limit}`:keys.includes('Super3')?'III':'✧'}</span>`}</div>
+  return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" data-preview-status="${escape(counters.status)}" aria-label="${escape(nameOf(a))}${counters.status?', '+escape(counters.status):''}${context==='deck'?(chosen?', selected':', select ability'):''}">
+    <div class="card-top">${a.type===1?'<span class="card-type">Skirmish</span>':''}${context==='deck'&&chosen?'<span class="card-corner">✓</span>':counters.html}</div>
     <div class="card-art">${art(a)}</div><div class="card-content"><h3>${escape(nameOf(a))}</h3><p class="card-description">${escape(description(a))}</p>${keys.length?'<div class="card-keywords">'+keys.map(keyword).join('')+'</div>':''}</div>${context==='hand'?`<div class="card-footer-state"><i></i>${status}</div>`:''}</button>`;
 }
 function fillIcons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
@@ -163,8 +172,14 @@ function renderState(state){
   $('#profile-button').innerHTML=portrait(false,myMage());
   for(const [side,p] of [['friend',me],['enemy',enemy]])updateMonsters(side,p);
   if(old&&old.phase===2&&state.phase===2)animateChanges(old,state);
-  $('#arena-mode').textContent='DUEL';$('#turn-label').textContent='TURN '+String(Math.max(1,state.turn+1)).padStart(2,'0');
+  $('#arena-mode').textContent='DUEL';
   const mine=state.priority===state.viewer,ready=state.phase===2;let title,detail;
+  const yourTurn=state.active===state.viewer,turnLabel=$('#turn-label');
+  turnLabel.textContent=ready?'Turn '+Math.max(1,state.turn+1)+' · '+(yourTurn?'Your turn':'Opponent’s turn'):'';
+  turnLabel.classList.toggle('your-turn',ready&&yourTurn);
+  turnLabel.classList.toggle('opponent-turn',ready&&!yourTurn);
+  $('#friend-hero').classList.toggle('active-turn',ready&&yourTurn);
+  $('#enemy-hero').classList.toggle('active-turn',ready&&!yourTurn);
   if(state.phase===0){title=state.picks_ready[state.viewer]?'Waiting for opponent':'Choose abilities';detail='';}
   else if(state.phase===1){title=state.bid_ready[state.viewer]?'Waiting for opponent':'Opening bid';detail='';}
   else if(state.phase===3){title=state.winner==='Tie'?'Draw':state.winner===me.name?'Victory':'Defeat';detail='';}
@@ -176,7 +191,7 @@ function renderState(state){
   $('#setup-button').classList.toggle('hidden',state.phase===2);
   $('#setup-button').textContent=state.phase===0?'Choose abilities':state.phase===1?'Place your bid':'View result';
   $('#setup-button').disabled=(state.phase===0&&state.picks_ready[state.viewer])||(state.phase===1&&state.bid_ready[state.viewer]);
-  $('#priority-pill').textContent=ready?(state.reaction?'Reaction':mine?'Your priority':enemy.name+' has priority'):'';updateDisconnect();
+  $('#priority-pill').textContent=ready?(state.reaction?(mine?'Your reaction':'Opponent reacting'):(mine?'Your priority':'Opponent’s priority')):'';$('#priority-pill').classList.toggle('own-priority',ready&&mine);updateDisconnect();
   const phase=state.turntime<0?-1:state.turntime%5;
   $('#phase-steps').innerHTML=['Start I','Start II','Main phase','End I','End II'].map((p,i)=>`<span class="phase-step ${i===phase?'active':i<phase?'passed':''}">${p}</span>`).join('');
   $('#reaction-indicator').classList.toggle('hidden',!state.reaction);
@@ -204,7 +219,7 @@ function renderLibrary(){
   $('#ability-library').innerHTML=list.length?list.map((a,i)=>card(a,'library',i)).join(''):'<p class="no-results">No abilities match your search.</p>';
   $('#library-count').textContent=S.catalog.length+' abilities';
 }
-function showDetail(a){if(!a)return;openModal('detail',modalHeader(escape(nameOf(a)),a.type===1?'Skirmish':'')+'<div class="detail-art">'+art(a)+'</div><div class="modal-body"><p class="detail-text">'+escape(description(a))+'</p><div class="detail-keywords">'+(a.keywords||[]).map(keyword).join('')+'</div></div>');}
+function showDetail(a){if(!a)return;openModal('detail',modalHeader(escape(nameOf(a)),a.type===1?'Skirmish':'')+'<div class="detail-art">'+art(a)+'</div><div class="modal-body"><p class="detail-text">'+escape(description(a))+'</p><div class="detail-keywords">'+(a.keywords||[]).map(keyword).join('')+'</div>'+(abilityCounters(a,'inspect').status?'<p class="preview-status">'+escape(abilityCounters(a,'inspect').status)+'</p>':'')+'</div>');}
 function stackText(a){const known=S.catalog.find(c=>c.name===a.name&&c.type===a.type);return description(known||a);}
 function stackKeywords(a){return a.keywords??S.catalog.find(c=>c.name===a.name&&c.type===a.type)?.keywords??[];}
 function previewKeywords(keys=[]){return keys.length?'<div class="card-keywords preview-keywords">'+keys.map(keyword).join('')+'</div>':'';}
@@ -236,7 +251,7 @@ function deckBuildTools(){const tools=$('#deck-build-tools');if(!tools)return;co
 let previewCard=null;
 function hidePreview(){const panel=$('#attack-preview');if(panel)panel.hidden=true;previewCard=null;}
 function positionPreview(){const panel=$('#attack-preview'),card=previewCard;if(!card||!card.isConnected){hidePreview();return;}const r=card.getBoundingClientRect(),gap=10,edge=12,vw=document.documentElement.clientWidth,vh=window.innerHeight;if(r.bottom<edge||r.top>vh-edge){hidePreview();return;}panel.style.maxWidth=Math.min(300,vw-2*edge)+'px';panel.style.maxHeight=Math.max(80,vh-2*edge)+'px';const h=panel.offsetHeight,w=panel.offsetWidth;let top=r.top-h-gap;if(top<edge)top=r.bottom+gap;if(top+h>vh-edge)top=Math.max(edge,vh-edge-h);panel.style.left=Math.max(edge,Math.min(vw-w-edge,r.left+(r.width-w)/2))+'px';panel.style.top=top+'px';}
-function showPreview(card){if(!card||!['hand','inspect'].includes(card.dataset.context))return;const panel=$('#attack-preview');previewCard=card;let keys=[];try{keys=JSON.parse(card.dataset.previewKeys||'[]');}catch{}panel.innerHTML='<strong>'+escape(card.dataset.previewName)+'</strong><p>'+escape(card.dataset.previewText)+'</p>'+previewKeywords(keys);panel.hidden=false;positionPreview();}
+function showPreview(card){if(!card||!['hand','inspect'].includes(card.dataset.context))return;const panel=$('#attack-preview');previewCard=card;let keys=[];try{keys=JSON.parse(card.dataset.previewKeys||'[]');}catch{}panel.innerHTML='<strong>'+escape(card.dataset.previewName)+'</strong><p>'+escape(card.dataset.previewText)+'</p>'+previewKeywords(keys)+(card.dataset.previewStatus?'<p class="preview-status">'+escape(card.dataset.previewStatus)+'</p>':'');panel.hidden=false;positionPreview();}
 document.addEventListener('pointerover',e=>{if(e.pointerType==='touch')return;const c=e.target.closest?.('#hand .ability-card');if(c&&c!==previewCard)showPreview(c);});
 document.addEventListener('pointerout',e=>{const c=e.target.closest?.('#hand .ability-card');if(c&&c===previewCard&&!(e.relatedTarget instanceof Node&&c.contains(e.relatedTarget)))hidePreview();});
 document.addEventListener('focusin',e=>{const c=e.target.closest?.('#hand .ability-card');if(c)showPreview(c);});
@@ -522,6 +537,6 @@ $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
 $('#resign-button').onclick=()=>{if(!S.state||S.busy)return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){hidePreview();S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');$('#change-character').classList.add('hidden');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();$('#stack-drawer').open=false;$('#match-drawer').open=false;$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){hidePreview();S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');$('#change-character').classList.add('hidden');updateDisconnect();document.body.classList.remove('in-duel');creatureTypes.clear();$('#stack-drawer').open=false;$('#match-drawer').open=false;$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{await connectOnline(JSON.parse(saved),true);return;}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
 boot();

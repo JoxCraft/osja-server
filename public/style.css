@@ -161,3 +161,21 @@ dialog[data-kind="target"]{max-height:calc(100dvh - 24px);overflow:hidden}dialog
 @keyframes vesperFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @keyframes vesperBlades{0%,100%{transform:none;opacity:1}50%{transform:translate(12px,12px) rotate(13deg);opacity:.7}}
 @media(prefers-reduced-motion:reduce){.favorite-build,.favorite-build svg{transition:none}.vesper-blades{animation:none}}
+
+/* In-duel counters: actual remaining uses and engine-derived reuse locks. */
+.hand-grid .card-top{min-height:23px;padding:4px 5px 0;gap:3px;align-items:flex-start}
+.card-counters{display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-left:auto;max-width:100%;font-size:11px;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.card-counters>span{display:inline-flex;align-items:center;gap:3px;padding:3px 4px;min-height:19px;border:1px solid #626071;background:#292d39;color:#e5ddcb}
+.card-counters .cooldown-counter{color:#e8c98d;border-color:#85704e;background:#3c3742;font-weight:650}
+.cooldown-counter svg{width:12px;height:12px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.card-counters .uses-exhausted{color:#e58b82;border-color:#80525a}
+.hand-grid .ability-card.unavailable:has(.cooldown-counter),.hand-grid .ability-card.unavailable:has(.use-counter){opacity:1}
+.hand-grid .ability-card.unavailable .card-art,.hand-grid .ability-card.unavailable .card-content{opacity:.57}
+.preview-status{font-size:11px;color:#e8c98d;margin-top:8px;line-height:1.4}
+#turn-label{white-space:nowrap;line-height:1.25;padding:5px 8px;border:1px solid transparent;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;background:#242735}
+#turn-label:empty{display:none}
+#turn-label.your-turn{color:#c4e7c7;border-color:#699575;background:#273a34}
+#turn-label.opponent-turn{color:#ffc7bd;border-color:#976267;background:#412f39}
+.hero.active-turn .hp-track{outline:2px solid #d5bd85;outline-offset:2px}
+#priority-pill.own-priority{border-color:#9b895f;color:#f0d7a1}
+@media(max-width:700px){#turn-label{font-size:10px;padding:4px 6px}.arena-top{gap:6px;flex-wrap:wrap}.card-counters{gap:3px;font-size:10px}.card-counters>span{padding:2px 3px}}
