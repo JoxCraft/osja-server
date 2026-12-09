@@ -115,7 +115,7 @@ dialog[data-kind="target"] .modal-footer{position:sticky;bottom:0;background:#21
 #hand-help{margin-left:auto;font-size:11px;color:#c5c6cf}
 #hand-help.opponent-label{color:#ffb1a6}
 #hand-help:empty{display:none}
-#change-character{color:#dec18a;font-size:11px;cursor:pointer;padding:3px 6px}
+
 .hero .fighter-sprite,.hero .hero-info{cursor:pointer}
 .hero .fighter-sprite:focus-visible{outline:2px solid #e8c98d;outline-offset:3px}
 .hero.character-selected .fighter-shadow{background:#e8c98d78;border:1px solid #e8c98d}
@@ -194,5 +194,34 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .monster-lane:empty{pointer-events:none}
 .friend-lane{left:31%;right:50%}
 .enemy-lane{left:50%;right:31%}
-#change-character{border:1px solid #625746;padding:5px 8px;min-height:28px}
-#change-character:hover{background:#342e34;color:#f5dcaa}
+
+
+
+/* Keep the control row in flow, but float its contents UP over the arena.
+   Opening either drawer must never change the height of the control row. */
+.match-sidebar{position:relative;display:flex;flex-direction:row;align-items:flex-start;justify-content:space-between;overflow:visible}
+.match-sidebar>.battle-drawer,.match-sidebar>.battle-drawer[open]{position:relative;flex:0 1 auto;min-width:0;max-width:calc(50% - 6px)}
+.match-sidebar>.battle-drawer>summary{position:relative;width:max-content;max-width:100%;min-height:32px}
+.match-sidebar>.battle-drawer>summary:after{content:'▴'}
+.match-sidebar>.battle-drawer[open]>summary:after{content:'▾'}
+.match-sidebar>.battle-drawer>.drawer-panel{position:absolute;inset:auto auto calc(100% + 6px) 0;width:min(330px,calc(100vw - 48px));max-width:none;max-height:min(350px,60dvh,var(--drawer-room,350px));margin:0;overflow-y:auto;overscroll-behavior:contain;z-index:11;box-shadow:0 -5px 20px #11131a66}
+.match-sidebar>.match-drawer>.drawer-panel{left:auto;right:0;margin:0}
+.match-sidebar>.battle-drawer:not([open])>.drawer-panel{display:none}
+.match-sidebar .drawer-panel .windows-panel{min-height:0}
+/* Two compositions per row at every viewport. Expanded builds retain their columns. */
+#comps-view .build-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px}
+#comps-view .build-row,#comps-view .build,#comps-view .build-content{min-width:0;max-width:100%}
+#comps-view .build-content{overflow-wrap:anywhere}
+#comps-view .build-actions{flex-wrap:wrap}
+#comps-view .build>summary strong{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){
+ .match-sidebar>.battle-drawer,.match-sidebar>.battle-drawer[open]{max-width:calc(50% - 4px)}
+ #comps-view .build-list{gap:7px}
+ #comps-view .build>summary{padding:9px 7px 9px 39px;min-height:48px;gap:4px}
+ #comps-view .build>summary strong{font-size:12px}
+ #comps-view .build>summary:after{flex-basis:10px}
+ #comps-view .build-row>.favorite-build{width:30px;height:30px;inset-block-start:9px;inset-inline-start:5px}
+ #comps-view .favorite-build svg{width:17px;height:17px}
+ #comps-view .build-content{padding:8px}
+ #comps-view .build-actions .button{font-size:11px;padding:5px 7px}
+}
