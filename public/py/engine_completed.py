@@ -521,6 +521,16 @@ async def passen(lobby: Lobby):
         if not lobby.reaktion:
             found = False
             while not found:
+                # Turn indices are zero-based; 249 is End II of displayed turn 50.
+                if lobby.turntime >= 249:
+                    await check_winner(lobby)
+                    if lobby.winner is None:
+                        lobby.phase = 3
+                        lobby.winner = "Tie"
+                        for client in lobby.clients:
+                            await client.client.message("Turn limit reached: draw after 50 turns.")
+                            await client.client.win()
+                    return
                 lobby.turntime += 1
                 triggered = []
                 for event in lobby.events:

@@ -927,4 +927,34 @@ class ExtraCycleRegression(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reacting.stats.atk_eingesetzt, (True, False))
         self.assertEqual(extra.last_used, 5)
 
+class TurnLimitRegression(unittest.IsolatedAsyncioTestCase):
+    async def test_turn_fifty_ends_in_draw_even_with_unequal_hp(self):
+        for start in (0, 1):
+            with self.subTest(start=start):
+                g, a, b = game(ext)
+                g.starting = start
+                g.turntime = 247
+                a.stats.leben = 400
+                b.stats.leben = 100
+                await ext.passen(g)
+                self.assertEqual((g.phase, g.winner, g.turntime), (3, 'Tie', 249))
+
+    async def test_turn_fifty_end_windows_remain_playable(self):
+        g, a, b = game(ext)
+        g.turntime = 247
+        a.stop_end = b.stop_end = True
+        await ext.passen(g)
+        self.assertEqual((g.phase, g.turntime), (2, 248))
+        await ext.passen(g)
+        self.assertEqual((g.phase, g.turntime), (2, 249))
+        await ext.passen(g)
+        self.assertEqual((g.phase, g.winner, g.turntime), (3, 'Tie', 249))
+
+    async def test_lethal_damage_on_final_turn_still_wins(self):
+        g, a, b = game(ext)
+        g.turntime = 249
+        b.stats.leben = 0
+        await ext.passen(g)
+        self.assertEqual((g.phase, g.winner), (3, a.name))
+
 if __name__=='__main__':unittest.main()
