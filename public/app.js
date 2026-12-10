@@ -1,6 +1,7 @@
 import {icon,art,portrait,mages} from './art.js';
 import {fighter,monsterArt,creatureKind} from './scene.js';
 import {builds} from './comps.js';
+import {choiceOptions,registerAgentTools} from './agent-tools.js';
 
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
@@ -10,6 +11,10 @@ const S={state:null,catalog:[],view:'arena',busy:false,guestChoicePending:false,
 let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,privateChannel=null,hostQueue=Promise.resolve(),botRunning=false,choiceCounter=0,toastTimer,autoScreen=null,guestWaitTimer;
 const pendingRPC=new Map(),seenRPC=new Map();
 let resumeTargetChoice=null;
+const agentRoom=new URL(location.href).searchParams.get('agent')==='1'?new URL(location.href).searchParams.get('room')?.toUpperCase():null;
+const agentMode=!!agentRoom&&/^[A-HJ-NP-Z2-9]{8}$/.test(agentRoom);
+let agentPrompt=null,agentTask=null,agentJoinTask=null;
+const isAgentGuest=()=>agentMode&&S.isOnline&&!S.isHost&&S.session?.room===agentRoom;
 const duelBusy=()=>S.busy||S.guestChoicePending||resumeTargetChoice!==null;
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
@@ -532,12 +537,13 @@ function botChoice(kind,state){
   const name=state.stack.at(-1)?.name||'';
   return {pid:/Heilung|Horizont|Schild/.test(name)?1:0,kind:'player'};
 }
-function chooseUI(kind,state){
+function chooseUI(kind,state,agentPromptId=null){
   return new Promise((resolve,reject)=>{
     setTargetReview();
-    const closeChoice=()=>{S.cancelChoice=null;setTargetReview();$('#modal').close();S.modalType=null;};
+    const closeChoice=()=>{if(agentPromptId&&agentPrompt?.id===agentPromptId)agentPrompt=null;S.cancelChoice=null;setTargetReview();$('#modal').close();S.modalType=null;};
     const finish=v=>{closeChoice();resolve(v);};
     S.cancelChoice=()=>{closeChoice();reject(new Error('Ability cancelled.'));};
+    if(agentPromptId&&isAgentGuest())agentPrompt={id:agentPromptId,kind,options:choiceOptions(kind,state),finish,cancel:S.cancelChoice};
     let content='';
     const scopedAbility=kind.startsWith('ability:');
     const players=scopedAbility?[state.players[Number(kind.slice('ability:'.length))]]:state.players;
@@ -615,19 +621,19 @@ async function executeHost(pid,action,data={}){
   catch(e){await pyCall('restore',saved);await syncState();throw e;}
   finally{S.busy=false;if(S.state)renderState(S.state);}
 }
-async function perform(action,data={}){
-  if(duelBusy())return;S.busy=true;if(S.state)renderState(S.state);
+async function perform(action,data={},reportErrors=false){
+  if(duelBusy()){if(reportErrors)throw new Error('Another action or target choice is pending.');return;}S.busy=true;if(S.state)renderState(S.state);
   try{
     if(S.isOnline&&!S.isHost){
       if(!S.onlinePeer)throw new Error('The host is reconnecting. Your duel will resume.');
       const id=crypto.randomUUID();
-      const reply=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pendingRPC.delete(id);reject(new Error('The host has not confirmed this action. Reconnect before trying again.'));},30000);pendingRPC.set(id,{resolve,reject,timer});});
+      const reply=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pendingRPC.delete(id);reject(new Error('The host has not confirmed this action. Reconnect before trying again.'));},isAgentGuest()?180000:30000);pendingRPC.set(id,{resolve,reject,timer});});
       await roomChannel.publish('rpc',{id,action,data});await reply;
     }else{
       const task=()=>executeHost(0,action,data);hostQueue=hostQueue.then(task,task);await hostQueue;
       if(!S.isOnline)await pumpBot();
     }
-  }catch(e){console.error(e);toast(cleanError(e));}
+  }catch(e){console.error(e);toast(cleanError(e));if(reportErrors)throw e;}
   finally{S.busy=false;if(S.state)renderState(S.state);}
 }
 function cleanError(e){const msg=e.message||String(e);if(msg.includes('Ability cancelled')||msg.includes('Selection cancelled'))return 'Ability cancelled. Your move was restored.';return msg.split('\n').filter(Boolean).at(-1)||'Something interrupted the move. Please try again.';}
@@ -717,14 +723,15 @@ async function handlePacket(message){
   }
   else if(packet.type==='ack'){const req=pendingRPC.get(packet.id);if(!req)return;clearTimeout(req.timer);pendingRPC.delete(packet.id);packet.ok?req.resolve():req.reject(new Error(packet.error));}
   else if(packet.type==='choose'){
+    if(isAgentGuest()&&agentPrompt?.id===packet.id)return;
     S.gameStarted=true;S.guestChoicePending=true;
     renderState(packet.state);
     let answer;
-    try{answer={result:await chooseUI(packet.kind,packet.state)};}
+    try{answer={result:await chooseUI(packet.kind,packet.state,isAgentGuest()?packet.id:null)};}
     catch{answer={cancelled:true};}
     await roomChannel.publish('answer',{id:packet.id,...answer});
   }
-  else if(packet.type==='error'){toast(packet.message);closeModal();}
+  else if(packet.type==='error'){if(isAgentGuest())agentTask={action:'join',status:'error',error:packet.message};toast(packet.message);closeModal();}
 }
 function openWaiting(){const host=S.isHost;openModal('waiting',modalHeader(S.gameStarted?'Room':host?'Waiting for opponent':'Joining room')+'<div class="modal-body"><div class="waiting-code">'+escape(S.session.room)+'</div><p class="waiting-message">'+(S.gameStarted?'':host?(S.session.publicRoom?'Public room · ':'Private room · ')+'Keep this tab open.':'Waiting for host')+'</p><div class="modal-footer"><button class="button secondary" id="leave-room">Leave room</button><button class="button primary" id="copy-invite">'+icon('copy')+'Copy invite</button>'+(S.gameStarted?'<button class="button secondary" data-close>Back to duel</button>':'')+'</div></div>');$('#copy-invite').onclick=copyInvite;$('#leave-room').onclick=async()=>{await hideRoom();clearTimeout(guestWaitTimer);realtime?.close();realtime=null;S.isOnline=false;S.session=null;S.guest=null;S.gameStarted=false;S.onlinePeer=false;S.state=null;S.picks.clear();S.skirmishes.clear();autoScreen=null;sessionStorage.removeItem('osja-session');sessionStorage.removeItem('osja-checkpoint');closeModal();renderIdle();openOnline();};}
 async function copyInvite(){const link=location.origin+'/?room='+S.session.room;try{await navigator.clipboard.writeText(link);toast('Invite link copied. Your friend can join with '+S.session.room+'.');}catch{toast('Room code: '+S.session.room);}}
@@ -805,5 +812,83 @@ $('#resign-button').onclick=()=>{if(!S.state||duelBusy())return;openModal('resig
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==='Escape'&&resumeTargetChoice){e.preventDefault();$('#resume-target').click();return;}if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
 function renderIdle(){if(resumeTargetChoice)S.cancelChoice?.();S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
-async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{await connectOnline(JSON.parse(saved),true);return;}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
+
+function agentBoard(){
+  if(!agentMode)throw new Error('Open an opt-in agent room link.');
+  // Never expose the host's local engine or session credentials.
+  const guest=isAgentGuest();
+  return {room:agentRoom,joined:guest,connected:guest&&S.onlinePeer,
+    waiting:!!(guest&&duelBusy()),last_action:agentTask?{...agentTask}:null,
+    pending_choice:guest&&agentPrompt?{choice_id:agentPrompt.id,kind:agentPrompt.kind,options:agentPrompt.options.map(({result,...option})=>option)}:null,
+    state:guest&&S.state?.viewer===1?S.state:null};
+}
+const agentSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function agentWait(predicate,ms=2000){
+  const deadline=Date.now()+ms;
+  while(!predicate()&&Date.now()<deadline)await agentSleep(80);
+}
+async function agentJoin(){
+  if(!agentMode)throw new Error('Invalid agent room link.');
+  if(S.isOnline){
+    if(!isAgentGuest())throw new Error('This page already contains a different session. Open the agent link in a separate tab.');
+    return agentBoard();
+  }
+  if(agentJoinTask)return agentJoinTask;
+  agentJoinTask=(async()=>{
+    agentTask={action:'join',status:'pending'};
+    try{
+      const session=await post('/api/room',{action:'join',name:'ChatGPT',code:agentRoom,mode:'completed'});
+      if(session.role!=='guest'||session.room!==agentRoom)throw new Error('Unexpected room session.');
+      session.publicRoom=false;
+      stopLobby();
+      await connectOnline(session);
+      await agentWait(()=>S.gameStarted||agentTask?.status==='error',3500);
+      if(agentTask?.status!=='error')agentTask={action:'join',status:S.gameStarted?'ok':'waiting_for_host'};
+      return agentBoard();
+    }catch(e){realtime?.close();S.isOnline=false;S.session=null;sessionStorage.removeItem('osja-session');agentTask={action:'join',status:'error',error:cleanError(e)};throw e;}
+  })();
+  try{return await agentJoinTask;}finally{agentJoinTask=null;}
+}
+async function agentAction(action,data){
+  if(!isAgentGuest()||!S.gameStarted||!S.onlinePeer||S.state?.viewer!==1)throw new Error('Join the agent room and wait for the host.');
+  if(duelBusy()||agentPrompt)throw new Error('Finish the pending action or target choice first.');
+  if(S.modalType==='deck'||S.modalType==='bid'||S.modalType==='result')closeModal();
+  const task={action,status:'pending'};
+  agentTask=task;
+  // A cast can pause awaiting one or more targets. Keep the existing RPC alive,
+  // but return control to the caller as soon as the target picker is ready.
+  void perform(action,data,true).then(()=>{task.status='ok';},e=>{task.status='error';task.error=cleanError(e);});
+  await agentWait(()=>task.status!=='pending'||!!agentPrompt);
+  return agentBoard();
+}
+async function agentCast({ab_id,monster_index}){
+  if(!isAgentGuest()||S.state?.viewer!==1)throw new Error('Join the agent room first.');
+  const me=S.state.players[1],owner=monster_index===undefined?me:me.monsters.find(m=>m.index===monster_index);
+  if(!owner||!owner.attacks.some(a=>a.ab_id===ab_id&&a.available))throw new Error('Select an available ability on your own character using the current board.');
+  return agentAction('play',{char:{pid:1,kind:monster_index===undefined?'player':'monster',...(monster_index===undefined?{}:{index:monster_index})},ab_id});
+}
+async function agentChoose({choice_id,option,cancel=false}){
+  if(!isAgentGuest()||!agentPrompt||agentPrompt.id!==choice_id)throw new Error('No matching target prompt. Read the current board.');
+  const prompt=agentPrompt;
+  if(cancel)prompt.cancel();
+  else{
+    const selected=prompt.options.find(o=>o.index===option);
+    if(!selected)throw new Error('Choose a listed target option.');
+    prompt.finish(selected.result);
+  }
+  await agentWait(()=>!!agentPrompt||!S.guestChoicePending,1500);
+  return agentBoard();
+}
+async function setupAgentTools(){
+  if(!agentMode)return;
+  try{
+    await registerAgentTools(document.modelContext||navigator.modelContext,{
+      join:agentJoin,board:agentBoard,
+      catalog:()=>S.catalog.map(a=>({...a,text:description(a)})),
+      action:agentAction,cast:agentCast,choose:agentChoose
+    });
+  }catch(e){console.warn('OSJA site tool registration failed',e);}
+}
+
+async function boot(){fillIcons();renderIdle();try{S.catalog=await fetch('/catalog.json').then(r=>r.json());renderLibrary();renderGuide();renderComps();await setupAgentTools();const saved=sessionStorage.getItem('osja-session'),room=new URL(location.href).searchParams.get('room');if(saved){try{const session=JSON.parse(saved);if(!agentMode||(session.role==='guest'&&session.room===agentRoom)){await connectOnline(session,true);return;}}catch(e){sessionStorage.removeItem('osja-session');S.isOnline=false;toast(cleanError(e));}}if(room)openOnline('join');else if(new URL(location.href).searchParams.get('view')==='guide')showView('rules');}catch(e){toast(cleanError(e));setConnection('Unavailable',true);}}
 boot();
