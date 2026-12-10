@@ -216,6 +216,7 @@ function renderState(state){
   document.body.classList.add('in-duel');updateHero(me,true);updateHero(enemy,false);
   $('#profile-button').innerHTML=portrait(false,myMage());
   for(const [side,p] of [['friend',me],['enemy',enemy]])updateMonsters(side,p);
+  syncBattleAuras(state);
   if(old&&old.phase===2&&state.phase===2)animateChanges(old,state);
   $('#arena-mode').textContent='DUEL';
   const mine=state.priority===state.viewer,ready=state.phase===2;let title,detail;
@@ -451,6 +452,7 @@ function motion(el,cls,duration=720){if(!el)return;let timers=fxTimers.get(el);i
 function actor(side,id){return id!=null?$('#'+side+'-monsters').querySelector('[data-visual="'+String(id).replace(/[^0-9-]/g,'')+'"] .monster-sprite'):$('#'+side+'-hero .fighter-sprite');}
 function centerOf(el){const r=el?.getBoundingClientRect(),s=$('.arena-panel').getBoundingClientRect();return r&&r.width?{x:r.left+r.width*.5-s.left,y:r.top+r.height*.46-s.top}:null;}
 const fxArt={
+ frost:'<svg viewBox="0 0 100 100"><g fill="#e7faff" stroke="#9cdcf8" stroke-width="1.5"><path d="M50 5 56 39 85 17 64 46 95 50 64 56 84 85 56 65 50 95 44 65 15 85 36 56 5 50 36 44 15 15 44 36Z"/><path d="M16 9 23 22 12 27ZM81 65 94 71 86 83ZM8 70 21 75 13 89Z"/></g></svg>',
  projectile:'<svg viewBox="0 0 90 54"><path d="M4 27 45 14 71 17 86 27 71 37 45 40Z" fill="#edb866" opacity=".35"/><path d="M15 27 55 20 74 27 55 34Z" fill="#ffd68a"/><path d="M58 25 76 27 58 29Z" fill="#fff5c9"/></svg>',
  damage:'<svg viewBox="0 0 100 100"><path d="M12 78 78 10 66 43 91 29 36 90 42 60Z" fill="#f8d69c"/><path d="M12 78 78 10 58 45 36 90Z" fill="#fff3d3"/><g fill="#e8876b"><path d="M7 39h10v10H7zM80 68h9v9h-9zM48 5h7v7h-7zM12 89h6v6h-6z"/></g></svg>',
  heal:'<svg viewBox="0 0 100 100"><g fill="#a6e6af"><path d="M43 15h14v22h22v14H57v22H43V51H21V37h22Z"/><path d="M14 66h5v5h5v5h-5v5h-5v-5H9v-5h5zM77 11h5v5h5v5h-5v5h-5v-5h-5v-5h5z"/></g><ellipse cx="50" cy="85" rx="39" ry="9" fill="none" stroke="#a6e6af" stroke-width="3"/></svg>',
@@ -466,13 +468,44 @@ const fxArt={
 };
 function effectAt(el,kind,label='',delay=0){const p=centerOf(el);if(!p)return;const node=document.createElement('div');node.className='scene-effect effect-'+kind;node.style.left=p.x+'px';node.style.top=p.y+'px';node.style.animationDelay=delay+'ms';if(kind==='damage')node.style.animationDuration='1800ms';node.innerHTML=fxArt[kind]||'';if(label){const t=document.createElement('span');t.className='effect-number';t.textContent=label;node.append(t);}$('#fx-layer').append(node);setTimeout(()=>node.remove(),(kind==='damage'?2000:1250)+delay);}
 function projectile(from,to){const p=centerOf(from),q=centerOf(to);if(!p||!q)return;const n=document.createElement('div');n.className='scene-projectile';n.style.left=p.x+'px';n.style.top=p.y+'px';n.style.setProperty('--dx',(q.x-p.x)+'px');n.style.setProperty('--dy',(q.y-p.y)+'px');n.style.setProperty('--flip',q.x<p.x?-1:1);n.innerHTML=fxArt.projectile;$('#fx-layer').append(n);setTimeout(()=>n.remove(),550);}
+// Auras only use abilities already disclosed by the viewer's snapshot.
+function syncBattleAuras(state){
+ const active=state.phase===2, arena=$('.arena-panel'), layer=$('#fx-layer');
+ let snow=0,green=0;
+ for(const p of state.players){
+  const side=p.pid===state.viewer?'friend':'enemy';
+  for(const [j,c] of [p,...p.monsters].entries()){
+   const el=actor(side,j===0?null:(c.visual_id??p.pid+'-'+(j-1)));
+   const count=name=>active&&c.hp>0?c.attacks.filter(a=>a.name===name).length:0;
+   snow+=count('Schneesturm');green+=count('Grüne Wiese');
+   if(el){
+    el.classList.toggle('aura-wut',active&&c.hp>0&&c.rage>0);
+    el.classList.toggle('aura-metal',count('Metallschild')>0);
+    el.style.setProperty('--rage-glow',Math.min(14,5+Math.max(0,c.rage||0)/8)+'px');
+   }
+  }
+ }
+ const ruhe=active?(state.ruhe_count||0):0;
+ let atmosphere=layer.querySelector('.battle-atmosphere');
+ if(!atmosphere){atmosphere=document.createElement('div');atmosphere.className='battle-atmosphere';atmosphere.setAttribute('aria-hidden','true');atmosphere.innerHTML='<div class="meadow-aura"></div><div class="calm-aura"></div><div class="snow-aura"></div>';layer.prepend(atmosphere);}
+ atmosphere.style.setProperty('--meadow-alpha',green?Math.min(.75,.2+.12*green):0);
+ atmosphere.style.setProperty('--calm-alpha',ruhe?Math.min(.65,.12+.12*ruhe):0);
+ const flakes=atmosphere.querySelector('.snow-aura'), density=Math.min(120,snow*18);
+ while(flakes.children.length>density)flakes.lastElementChild.remove();
+ while(flakes.children.length<density){
+  const i=flakes.children.length,n=document.createElement('i');n.style.left=((i*43.73)%100)+'%';n.style.setProperty('--drift',((i*37)%85-42)+'px');n.style.setProperty('--flake-size',(2+i%4)+'px');n.style.animationDuration=(4+(i*17%50)/10)+'s';n.style.animationDelay=-(i*13%70)/10+'s';flakes.append(n);
+ }
+}
 function animateChanges(old,state){
  const sideOf=pid=>pid===state.viewer?'friend':'enemy';
  const changes=state.stack.filter((x,j)=>{const prev=old.stack[j];return !prev||prev.name!==x.name||prev.owner!==x.owner;});
  for(const x of changes){const side=sideOf(x.owner);motion(actor(side,x.source_id),'casting',700);}
  for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
   const before=old.players[p.pid];if(!before)continue;const own=actor(side),other=actor(side==='friend'?'enemy':'friend');
-  if(p.hp<before.hp){const resolved=[...state.stack].reverse().find(x=>x.status===1&&x.owner!==p.pid&&(x.target===p.name||!x.target));const source=resolved?actor(sideOf(resolved.owner),resolved.source_id):other;const self=[...state.stack].reverse().find(x=>x.status===1&&x.owner===p.pid&&x.name==='Seelenschlag');if(source&&!self){motion(source,'casting');projectile(source,own);}motion(own,'hit',900);effectAt(own,'damage','−'+(before.hp-p.hp),source&&!self?240:0);}
+  const frost=Math.max(0,(p.snow_health_lost||0)-(before.snow_health_lost||0));
+  if(frost){motion(own,'frost-hit',900);effectAt(own,'frost','−'+frost);}
+  const ordinaryLoss=Math.max(0,before.hp-p.hp-frost);
+  if(ordinaryLoss){const resolved=[...state.stack].reverse().find(x=>x.status===1&&x.owner!==p.pid&&(x.target===p.name||!x.target));const source=resolved?actor(sideOf(resolved.owner),resolved.source_id):other;const self=[...state.stack].reverse().find(x=>x.status===1&&x.owner===p.pid&&x.name==='Seelenschlag');if(source&&!self){motion(source,'casting');projectile(source,own);}motion(own,'hit',900);effectAt(own,'damage','−'+ordinaryLoss,source&&!self?240:0);}
   if(p.hp>before.hp){motion(own,'casting');effectAt(own,'heal','+'+(p.hp-before.hp));}
   if(p.rage>before.rage)effectAt(own,'rage','+'+(p.rage-before.rage));
   if(p.shields>before.shields)effectAt(own,'shield');
@@ -497,7 +530,9 @@ async function loadEngine(selectedMode='completed'){
     if(!py){await loadScript('https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js');py=await window.loadPyodide({indexURL:'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'});}
     const [engine,bridge]=await Promise.all([fetch('/py/'+(selectedMode==='original'?'engine.py':'engine_completed.py')).then(r=>r.text()),fetch('/py/bridge.py').then(r=>r.text())]);
     try{py.FS.mkdir('/osja');}catch{}
-    py.FS.writeFile('/osja/engine.py',engine);py.FS.writeFile('/osja/bridge.py',bridge);
+    // Record exact Schneesturm HP loss for presentation, without changing damage rules or source files.
+    const visualEngine=engine.replace(/^(\s*)(atk\.owner\.stats|lobby\.clients\[atk\.owner\.spieler_id - 1\]\.spieler\.stats)\.leben -= stürme \* 10$/gm,(_,indent,stats)=>indent+stats+'.leben -= stürme * 10\n'+indent+stats+".visual_snow_health_lost = getattr("+stats+", 'visual_snow_health_lost', 0) + stürme * 10");
+    py.FS.writeFile('/osja/engine.py',visualEngine);py.FS.writeFile('/osja/bridge.py',bridge);
     await py.runPythonAsync("import sys, json, importlib\nif '/osja' not in sys.path: sys.path.insert(0, '/osja')\nsys.modules.pop('engine', None)\nsys.modules.pop('bridge', None)\nimportlib.invalidate_caches()\nimport bridge");
     loadedMode=selectedMode;S.engineReady=true;
   })();
