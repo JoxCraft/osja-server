@@ -380,6 +380,19 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('payments',snap)
         self.assertNotIn('picks',snap)
 
+    def test_stack_targets_preserve_the_exact_entry_for_both_viewers(self):
+        duel = bridge.game
+        alpha, beta = (client.spieler for client in duel.clients)
+        duel.stack.attacken.extend([
+            eng.AttackeEingesetzt(eng.Schwertschlag, alpha, t_1=beta),
+            eng.AttackeEingesetzt(eng.Konter, beta, t_stk=0),
+            eng.AttackeEingesetzt(eng.Einen_Schritt_voraus, alpha, t_stk=1),
+            eng.AttackeEingesetzt(eng.Einen_Schritt_voraus, beta, t_stk=2),
+        ])
+        for viewer in (0, 1):
+            entries = bridge.snapshot(viewer)['stack']
+            self.assertEqual([a.get('target_stack_index') for a in entries], [None, 0, 1, 2])
+
 
     async def test_inspection_reveals_only_known_abilities(self):
         await self.make_ready()

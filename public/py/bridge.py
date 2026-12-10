@@ -278,6 +278,7 @@ def snapshot(viewer=0):
         stack=[dict(index=i,name=name,text=text,owner=a.owner.spieler_id,
                     owner_label=label(a.owner),target=label(a.t_1),second_target=label(a.t_2),
                      target_ability=a.t_atk.attacke.name if a.t_atk is not None else None,
+                     **({'target_stack_index': a.t_stk} if a.t_stk is not None else {}),
                      status=a.ausgeführt,type=a.attacke.type,
                     source_id=id(a.owner) if a.owner.is_monster else None,
                     keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))

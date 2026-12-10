@@ -248,7 +248,10 @@ function renderState(state){
   const pending=state.stack.filter(a=>a.status===0);$('#stack-count').textContent=pending.length;const previously=old?.stack.filter(a=>a.status===0).length||0;updateStackDrawer(pending.length,previously,$('#stack-drawer'),$('#match-drawer'));$('#stack-drawer').classList.toggle('pending',pending.length>0);fitDrawers();
   const latest=state.stack.at(-1);$('#stack-preview').textContent=latest?latest.name:'';
   const expanded=new Set([...$('#stack-list').querySelectorAll('details[open]')].map(d=>d.dataset.stackDetail));
-  $('#stack-list').innerHTML=state.stack.length?state.stack.slice(-30).reverse().map(a=>'<details class="stack-item '+(a.owner!==state.viewer?'enemy-item':'')+'" data-stack-detail="'+a.index+'" '+(expanded.has(String(a.index))?'open':'')+'><summary><span class="stack-status">'+(a.status===0?'Pending':a.status===2?'Countered':'Resolved')+'</span><strong>'+escape(a.name.replace(' (WIP)',''))+'</strong><span>'+escape(a.owner_label)+(stackTarget(a)?' → '+escape(stackTarget(a)):'')+'</span></summary><p>'+escape(stackText(a))+'</p>'+previewKeywords(stackKeywords(a))+'</details>').join(''):'<p class="empty-stack">Empty</p>';
+  $('#stack-list').innerHTML=state.stack.length?state.stack.slice(-30).reverse().map(a=>{
+    const target=stackTarget(a,state.stack);
+    return '<details class="stack-item '+(a.owner!==state.viewer?'enemy-item':'')+'" data-stack-detail="'+a.index+'" '+(expanded.has(String(a.index))?'open':'')+'><summary><span class="stack-status">'+(a.status===0?'Pending':a.status===2?'Countered':'Resolved')+'</span><strong>'+escape(stackEntryName(a))+'</strong><span>'+escape(a.owner_label)+(target?' → '+escape(target):'')+'</span></summary><p>'+escape(stackText(a))+'</p>'+previewKeywords(stackKeywords(a))+'</details>';
+  }).join(''):'<p class="empty-stack">Empty</p>';
   const log=$('#battle-log'),atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.innerHTML=state.log.map(t=>'<div class="log-entry">'+escape(t)+'</div>').join('');if(atBottom||state.log.length!==old?.log?.length)log.scrollTop=log.scrollHeight;
   $('#draw-button').textContent=state.draw_offer===state.viewer?'Withdraw draw':state.draw_offer!=null?'Accept draw':'Offer draw';
   $('#draw-button').disabled=duelBusy()||!ready;$('#resign-button').disabled=duelBusy()||state.phase===3;
@@ -267,9 +270,12 @@ function renderLibrary(){
 }
 function showDetail(a){if(!a)return;openModal('detail',modalHeader(escape(nameOf(a)),a.type===1?'Skirmish':'')+'<div class="detail-art">'+art(a)+'</div><div class="modal-body"><p class="detail-text">'+escape(description(a))+'</p><div class="detail-keywords">'+(a.keywords||[]).map(keyword).join('')+'</div>'+(abilityCounters(a,'inspect').status?'<p class="preview-status">'+escape(abilityCounters(a,'inspect').status)+'</p>':'')+'</div>');}
 function stackText(a){const known=S.catalog.find(c=>c.name===a.name&&c.type===a.type);return description(known||a);}
-function stackTarget(a){
+function stackEntryName(a){return '#'+(a.index+1)+' '+a.name.replace(' (WIP)','');}
+function stackTarget(a,stack){
  if(a.name==='Lebenslehre'&&a.second_target)return [a.second_target,a.target_ability].filter(Boolean).join(' · ');
- return [[a.target,a.target_ability].filter(Boolean).join(' · '),a.second_target].filter(Boolean).join(' and ');
+ const characters=[[a.target,a.target_ability].filter(Boolean).join(' · '),a.second_target].filter(Boolean).join(' and ');
+ const entry=stack[a.target_stack_index];
+ return [characters,entry&&`${stackEntryName(entry)} (${entry.owner_label})`].filter(Boolean).join(' · ');
 }
 function stackKeywords(a){return a.keywords??S.catalog.find(c=>c.name===a.name&&c.type===a.type)?.keywords??[];}
 function previewKeywords(keys=[]){return keys.length?'<div class="card-keywords preview-keywords">'+keys.map(keyword).join('')+'</div>':'';}
@@ -540,7 +546,11 @@ function chooseUI(kind,state){
     if(kind.startsWith('character')){
       content='<div class="target-grid">'+chars.map((p,i)=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-target="${i}">${portrait(p.pid!==state.viewer)}<div><h3>${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</h3><p>${p.hp} / ${p.max} HP${p.spott?' · Taunt':''}</p></div></button>`).join('')+'</div>';
     }else if(kind==='stack'){
-      content='<div class="target-ability-list">'+state.stack.filter(a=>a.status===0).reverse().map(a=>`<button class="target-button ${a.owner!==state.viewer?'enemy-target':''}" data-stack="${a.index}"><div><h3>${escape(a.name)}</h3><p>${escape(a.owner_label)} · ${escape(stackTarget(a)||'No character target')}</p><p>${escape(stackText(a))}</p>${previewKeywords(stackKeywords(a))}</div>${icon('bolt')}</button>`).join('')+'</div>';
+      content='<div class="target-ability-list">'+state.stack.filter(a=>a.status===0).reverse().map(a=>{
+        const target=stackTarget(a,state.stack);
+        const context=target?`${a.owner_label} → ${target}`:a.owner_label;
+        return `<button class="target-button ${a.owner!==state.viewer?'enemy-target':''}" data-stack="${a.index}"><div><h3>${escape(stackEntryName(a))}</h3><p>${escape(context)}</p><p>${escape(stackText(a))}</p>${previewKeywords(stackKeywords(a))}</div>${icon('bolt')}</button>`;
+      }).join('')+'</div>';
       if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
     }else{
       const eligible=kind==='copy-ability'?new Set(state.copy_targets):null;
@@ -553,7 +563,7 @@ function chooseUI(kind,state){
     const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
     const secret=state.target_secret;
     const subtitle=secret?`${escape(secret.name)} triggered · ${escape(secret.description)}`:'';
-    const review=secret?'<button type="button" class="button secondary" id="review-board">Review board</button>':'';
+    const review='<button type="button" class="button secondary" id="review-board">Review board</button>';
     const skip=kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':'';
     function showPicker(){
       openModal('target',modalHeader(title,subtitle,false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${review}${skip}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
@@ -561,10 +571,10 @@ function chooseUI(kind,state){
       $$('[data-stack]').forEach(b=>b.onclick=()=>finish(Number(b.dataset.stack)));
       $$('[data-ability-target]').forEach(b=>b.onclick=()=>{const p=chars[Number(b.dataset.character)];finish({char:{pid:p.pid,kind:p.kind,index:p.index},ab_id:Number(b.dataset.abilityTarget)});});
       $('#cancel-target').onclick=()=>S.cancelChoice();if($('#skip-target'))$('#skip-target').onclick=()=>finish(null);
-      if(secret)$('#review-board').onclick=()=>{
+      $('#review-board').onclick=()=>{
         $('#modal').close();S.modalType=null;
         if(S.view!=='arena')showView('arena');
-        setTargetReview(showPicker,secret.name);
+        setTargetReview(showPicker,secret?.name||title);
         if(S.state)renderState(S.state);
         $('#resume-target').focus();
       };
