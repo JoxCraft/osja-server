@@ -176,6 +176,9 @@ function renderHand(state){
  $('#hand-title').firstChild.textContent=own&&!monster?'Your abilities ':monster?state.players[character.pid].name+' · '+character.name+' ':character.name+'’s abilities ';
  $('#hand-help').textContent=own?(monster?'Ally':''):'Opponent · read-only';
  $('#hand-help').classList.toggle('opponent-label',!own);
+ const used=character.attacks_used??0,triggered=character.secrets_triggered??0;
+ $('#action-hint').textContent=state.phase>=2?('Abilities used: '+used+(triggered>0?' · Secrets triggered: '+triggered:'')):'';
+
  for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
   const el=$('#'+side+'-hero'),sprite=el.querySelector('.fighter-sprite'),active=!monster&&p.pid===character.pid;
   el.classList.toggle('character-selected',active);if(sprite){sprite.setAttribute('aria-label','View '+p.name+'’s abilities');sprite.setAttribute('aria-pressed',String(active));}

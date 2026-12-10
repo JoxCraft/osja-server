@@ -296,7 +296,7 @@ def member(char,pid,index=None,viewer=0):
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
         secret_count=len(st.geheimnisse),secrets=secrets,
         attacks=[ability(char,a,own) for a in shown],attack_count=len(st.attacken),
-        used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,
+        used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,secrets_triggered=len(st.ausgelöst),
         graveyard=len(char.gy) if not char.is_monster else 0)
 
 def label(char):

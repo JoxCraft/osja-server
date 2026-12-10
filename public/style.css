@@ -268,3 +268,7 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 #target-review[hidden]{display:none}
 #target-review-label{font-size:12px;font-weight:650}
 #resume-target{flex:none}
+
+/* Selected character's cumulative match counters. */
+#action-hint{margin-right:auto;min-width:0;font-variant-numeric:tabular-nums;color:var(--muted);font-size:11px;line-height:1.35;}
+.action-footer .pass-button{flex-shrink:0;}
