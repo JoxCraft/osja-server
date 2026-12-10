@@ -121,6 +121,55 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_mind_control_keeps_delayed_targeting_with_its_caster(self):
+        duel, caster, opponent = game(ext)
+        mind_control = ext.AttackeBesitz(ext.Gedankenkontrolle)
+        all_or_nothing = ext.AttackeBesitz(ext.Alles_oder_nichts)
+        strike = ext.AttackeBesitz(ext.Sicherer_Schlag)
+        mission = ext.AttackeBesitz(ext.Sichere_und_geheime_Mission)
+        caster.stats.attacken = [mind_control]
+        opponent.stats.attacken = [all_or_nothing, strike, mission]
+        original_slots = opponent.stats.atk_eingesetzt
+
+        async def choose_ability(copy_owner=None):
+            self.assertEqual(duel.priority, caster.spieler_id)
+            if copy_owner is None:
+                return opponent, all_or_nothing
+            self.assertIs(copy_owner, opponent)
+            return opponent, strike
+
+        async def choose_character():
+            self.assertEqual(duel.priority, caster.spieler_id)
+            return opponent
+
+        async def wrong_chooser():
+            self.fail('The opponent must not choose the delayed strike target.')
+
+        client = duel.clients[caster.spieler_id].client
+        client.getatktarget = choose_ability
+        client.getcharactertarget = choose_character
+        duel.clients[opponent.spieler_id].client.getcharactertarget = wrong_chooser
+        await ext.attacke_einsetzen(duel, caster, mind_control)
+
+        mind_control_entry, forced_entry = duel.stack.attacken
+        self.assertIs(mind_control_entry.t_1, opponent)
+        self.assertIs(mind_control_entry.t_atk, all_or_nothing)
+        self.assertIs(forced_entry.owner, opponent)
+        self.assertNotIn(strike, opponent.stats.attacken)
+        self.assertEqual(all_or_nothing.n_used, 1)
+        self.assertEqual(opponent.stats.atk_eingesetzt, original_slots)
+        self.assertEqual(len(duel.events), 2)
+        await ext.passen(duel)
+        self.assertEqual(duel.priority, opponent.spieler_id)
+        await ext.attacke_einsetzen(duel, opponent, mission, t_1=caster)
+        self.assertEqual(caster.stats.leben, 440)
+        for event in duel.events:
+            self.assertIs(event.event.owner, opponent)
+            self.assertIs(event.event.t_1, opponent)
+            duel.stack.attacken.append(event.event)
+            await ext.attacken_ausführen(duel)
+        self.assertEqual(opponent.stats.leben, 320)
+
     async def test_mind_control_uses_the_targets_second_chance_limit(self):
         for target_bonus, used, allowed in ((True, 1, True), (False, 1, False), (True, 2, False)):
             with self.subTest(target_bonus=target_bonus, used=used):

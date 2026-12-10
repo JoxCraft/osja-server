@@ -94,6 +94,7 @@ class AttackeEingesetzt:
     t_2: Spieler | Monster | None = None  #Charaktertarget 2 / Optional
     nodmg: bool = False
     played_keywords: list[str] | None = None  # Display-only snapshot at cast time.
+    target_chooser_pid: int | None = None
 
 
 @dataclass
@@ -1065,6 +1066,7 @@ async def attacken_ausführen(lobby: Lobby):
                                 else:
                                     lobby.clients[atk.owner.spieler_id - 1].spieler.stats.leben -= stürme * 10
                                 await check_winner(lobby)
+                    chooser_pid = atk.owner.spieler_id if atk.target_chooser_pid is None else atk.target_chooser_pid
                     match atk.attacke.name:
                         case "Alles oder nichts":
                             if atk.t_1 is atk.owner and atk.t_atk is not None and can_copy_alles(atk.owner, atk.t_atk):
@@ -1072,7 +1074,7 @@ async def attacken_ausführen(lobby: Lobby):
                                 attacke_zerstören(atk.t_1, atk.t_atk)
                                 l_ask = dupe.attacke.targets
                                 t_1, t_atk, t_stk, t_2 = await ask_targets(lobby,
-                                                                           lobby.clients[atk.owner.spieler_id].client,
+                                                                           lobby.clients[chooser_pid].client,
                                                                            l_ask[0], l_ask[1], l_ask[2], l_ask[3],
                                                                            optional_stack=dupe.attacke.name == "Schild und Schwert",
                                                                            friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner),
@@ -1106,11 +1108,10 @@ async def attacken_ausführen(lobby: Lobby):
                             if atk.attacke.type == 0:
                                 verraten(lobby, atk.owner)
                                 old_prio = lobby.priority
-                                lobby.priority = atk.owner.spieler_id
-                                t_1, t_atk, _, _ = await ask_targets(lobby,
-                                                                     client=lobby.clients[
-                                                                         atk.owner.spieler_id].client,
+                                lobby.priority = chooser_pid
+                                t_1, t_atk, _, _ = await ask_targets(lobby, lobby.clients[chooser_pid].client,
                                                                      t_atk=True, t_1=True)
+                                atk.t_1, atk.t_atk = t_1, t_atk
                                 if t_1.spieler_id != atk.owner.spieler_id:
                                     id = t_1.spieler_id
                                     start = lobby.starting
@@ -1144,7 +1145,7 @@ async def attacken_ausführen(lobby: Lobby):
                                             allowed = False
                                     if allowed:
                                         t_atk.n_used += 1
-                                        a,b,c,d = await ask_targets(lobby,client=lobby.clients[atk.owner.spieler_id].client,
+                                        a,b,c,d = await ask_targets(lobby,client=lobby.clients[chooser_pid].client,
                                                           t_1=t_atk.attacke.targets[0],t_atk=t_atk.attacke.targets[1],
                                                           t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],
                                                           optional_stack=t_atk.attacke.name == "Schild und Schwert",
@@ -1158,6 +1159,7 @@ async def attacken_ausführen(lobby: Lobby):
                                             e_atk = AttackeEingesetzt(attacke=t_atk.attacke, owner=t_1,
                                                                       t_1=a, t_atk=b, t_stk=c, t_2=d)
                                         e_atk.played_keywords = sorted(k.name for k in keys)
+                                        e_atk.target_chooser_pid = chooser_pid
                                         lobby.stack.attacken.append(e_atk)
                                         await attacken_ausführen(lobby)
                                     else:
@@ -1282,7 +1284,7 @@ async def attacken_ausführen(lobby: Lobby):
                             if atk.attacke.type == 0:
                                 verraten(lobby, atk.owner)
                                 t_1, t_atk, _, _ = await ask_targets(lobby=lobby,
-                                                                     client=lobby.clients[atk.owner.spieler_id].client,
+                                                                     client=lobby.clients[chooser_pid].client,
                                                                      t_1=True, t_atk=True)
                                 lobby.stack.attacken.append(AttackeEingesetzt(attacke=Attacke_blocken, owner=atk.owner, t_1=t_1,
                                                         t_atk=t_atk))

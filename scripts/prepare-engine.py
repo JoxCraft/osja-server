@@ -38,6 +38,39 @@ completed = completed.replace(mind_control_limit, """                           
                                     for key in keys:
                                         if key.category == 0:
                                             if t_atk.n_used >= key.value + zweite_chance:""", 1)
+# Keep the effect's owner separate from the player choosing targets for a forced cast.
+chooser_field = "    played_keywords: list[str] | None = None  # Display-only snapshot at cast time.\n"
+assert chooser_field in completed
+completed = completed.replace(chooser_field, chooser_field + "    target_chooser_pid: int | None = None\n", 1)
+resolve_start = "                    match atk.attacke.name:\n"
+assert completed.count(resolve_start) == 1
+completed = completed.replace(resolve_start, """                    chooser_pid = atk.owner.spieler_id if atk.target_chooser_pid is None else atk.target_chooser_pid
+                    match atk.attacke.name:
+""", 1)
+choose_delayed_target = """t_1, t_atk, t_stk, t_2 = await ask_targets(lobby,
+                                                                           lobby.clients[atk.owner.spieler_id].client,"""
+assert choose_delayed_target in completed
+completed = completed.replace(choose_delayed_target, choose_delayed_target.replace("atk.owner.spieler_id", "chooser_pid"), 1)
+choose_forced_ability = """                                lobby.priority = atk.owner.spieler_id
+                                t_1, t_atk, _, _ = await ask_targets(lobby,
+                                                                     client=lobby.clients[
+                                                                         atk.owner.spieler_id].client,
+                                                                     t_atk=True, t_1=True)"""
+assert choose_forced_ability in completed
+completed = completed.replace(choose_forced_ability, """                                lobby.priority = chooser_pid
+                                t_1, t_atk, _, _ = await ask_targets(lobby, lobby.clients[chooser_pid].client,
+                                                                     t_atk=True, t_1=True)
+                                atk.t_1, atk.t_atk = t_1, t_atk""", 1)
+choose_forced_targets = "a,b,c,d = await ask_targets(lobby,client=lobby.clients[atk.owner.spieler_id].client,"
+assert choose_forced_targets in completed
+completed = completed.replace(choose_forced_targets, "a,b,c,d = await ask_targets(lobby,client=lobby.clients[chooser_pid].client,", 1)
+forced_cast = "                                        e_atk.played_keywords = sorted(k.name for k in keys)\n"
+assert forced_cast in completed
+completed = completed.replace(forced_cast, forced_cast + "                                        e_atk.target_chooser_pid = chooser_pid\n", 1)
+choose_watch_target = """t_1, t_atk, _, _ = await ask_targets(lobby=lobby,
+                                                                     client=lobby.clients[atk.owner.spieler_id].client,"""
+assert choose_watch_target in completed
+completed = completed.replace(choose_watch_target, choose_watch_target.replace("atk.owner.spieler_id", "chooser_pid"), 1)
 # Restrict ability buffs before revealing the selected target to the other player.
 ask_start = completed.index('async def ask_targets(')
 ask_end = completed.index('\n\nasync def attacke_gewählt(', ask_start)
