@@ -140,7 +140,7 @@ Finales_Ritual = Attacke(name="Finales Ritual", text="(Menge dir Zugefügtem Sch
 Freund_der_Tiere = Attacke(name="Freund der Tiere", text="Beschwöre ein 50/50 Monster", keywords=[], type=0)
 Gedankenkontrolle = Attacke(name="Gedankenkontrolle",
                             text="Dein Gegner verrät dir seine Attacken. Wähle dann eine seiner Attacken, setze sie "
-                                 "ein, so als würde sie der Gegner einsetzen",
+                                 "ein, so als würde sie der Gegner einsetzen. Gedankenkontrolle ist kein gültiges Ziel.",
                             keywords=[Dreimalig], type=0)
 Geheime_Mission = Attacke(name="Geheime Mission", text="90 Schaden", keywords=[nicht_konterbar], type=0,
                           targets=[True, 0, 0, 0])
@@ -386,13 +386,18 @@ def can_copy_alles(owner: Spieler | Monster, ability: AttackeBesitz) -> bool:
 
 async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
                       t_2: bool = False, optional_stack: bool = False, friendly_ability_pid: int | None = None,
-                      copy_owner: Spieler | Monster | None = None):
+                      copy_owner: Spieler | Monster | None = None,
+                      mind_control_targets: list[AttackeBesitz] | None = None):
     old_prio = lobby.priority
     lobby.priority = next(i for i, element in enumerate(lobby.clients) if element.client == client)
     a, b, c, d = None, None, None, None
     try:
         if t_atk:
-            if copy_owner is not None:
+            if mind_control_targets is not None:
+                a, b = await client.getatktarget(mind_control_targets=mind_control_targets)
+                if not any(ability is b for ability in mind_control_targets) or not any(ability is b for ability in a.stats.attacken):
+                    raise ValueError("Choose an opposing ability other than Gedankenkontrolle.")
+            elif copy_owner is not None:
                 a, b = await client.getatktarget(copy_owner=copy_owner)
                 if a is not copy_owner or not can_copy_alles(copy_owner, b):
                     raise ValueError("Choose one of the casting character’s abilities without a limited-use or Super keyword.")
@@ -784,7 +789,12 @@ async def attacke_einsetzen(lobby: Lobby, owner: Spieler | Monster, attacke: Att
                            not (eingesetzt == (True, True))):
                 attacke.n_used += 1
                 if Extra in keys:
-                    if eingesetzt == (True, True):
+                    # In the opposing-turn overlap, spend the older cycle first.
+                    # If it is already spent, stamp the upcoming cycle instead.
+                    # Extra never consumes a normal slot.
+                    if eingesetzt == (True, True) or (
+                            not imt and eingesetzt == (True, False)
+                            and time // 5 - attacke.last_used // 5 == 1):
                         attacke.last_used = (time // 5 + 1) * 5
                     else:
                         attacke.last_used = (time // 5 - (not imt)) * 5
@@ -1109,11 +1119,17 @@ async def attacken_ausführen(lobby: Lobby):
                             if atk.attacke.type == 0:
                                 verraten(lobby, atk.owner)
                                 old_prio = lobby.priority
+                                opponent = lobby.clients[1 - atk.owner.spieler_id].spieler
+                                targets = [ability for character in [opponent, *opponent.monster]
+                                           for ability in character.stats.attacken
+                                           if ability.attacke.name != Gedankenkontrolle.name]
+                                t_1, t_atk = None, None
+                                if targets:
+                                    t_1, t_atk, _, _ = await ask_targets(lobby, lobby.clients[chooser_pid].client,
+                                                                         t_atk=True, mind_control_targets=targets)
                                 lobby.priority = chooser_pid
-                                t_1, t_atk, _, _ = await ask_targets(lobby, lobby.clients[chooser_pid].client,
-                                                                     t_atk=True, t_1=True)
                                 atk.t_1, atk.t_atk = t_1, t_atk
-                                if t_1.spieler_id != atk.owner.spieler_id:
+                                if t_atk is not None:
                                     id = t_1.spieler_id
                                     start = lobby.starting
                                     time = lobby.turntime
