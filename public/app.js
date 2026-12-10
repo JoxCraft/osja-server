@@ -84,6 +84,7 @@ function description(a){
   if(a.name==='Heilung'&&a.type===1)return 'Restore up to 80 health to a character.';
   if(a.name==='Schwertschlag'&&a.type===1)return 'Deal 80 damage to a character.';
   if(a.name==='Gedankenkontrolle'&&a.type===1)return 'A chosen character deals 60 damage to itself.';
+  if(a.name==='Gedankenkontrolle'&&(S.mode!=='original'||a.key))return descriptions[a.name]+' Gedankenkontrolle cannot be chosen.';
   if(a.name==='Wachsames Auge'&&a.type===1)return 'Reveal the opposing player’s abilities.';
   if(a.name==='Schaden')return a.text.replace('Schaden','damage');
   return descriptions[nameOf(a)]||a.text;
@@ -466,7 +467,7 @@ const fxArt={
  prevent:'<svg viewBox="0 0 100 100"><path d="M15 46h70v8H15z" fill="#d5e5f4"/><circle cx="50" cy="50" r="35" stroke="#aecbe3" stroke-width="4" fill="none"/></svg>',
  taunt:'<svg viewBox="0 0 100 100"><path d="M25 13h7v77h-7z M32 16h52L68 38l16 21H32Z" fill="#edc780"/></svg>'
 };
-function effectAt(el,kind,label='',delay=0){const p=centerOf(el);if(!p)return;const node=document.createElement('div');node.className='scene-effect effect-'+kind;node.style.left=p.x+'px';node.style.top=p.y+'px';node.style.animationDelay=delay+'ms';if(kind==='damage')node.style.animationDuration='1800ms';node.innerHTML=fxArt[kind]||'';if(label){const t=document.createElement('span');t.className='effect-number';t.textContent=label;node.append(t);}$('#fx-layer').append(node);setTimeout(()=>node.remove(),(kind==='damage'?2000:1250)+delay);}
+function effectAt(el,kind,label='',delay=0){const p=centerOf(el);if(!p)return;const node=document.createElement('div');node.className='scene-effect effect-'+kind;node.style.left=p.x+'px';node.style.top=p.y+'px';node.style.animationDelay=delay+'ms';if(kind==='damage')node.style.animationDuration='1800ms';node.innerHTML=fxArt[kind]||'';if(label){const t=document.createElement('span');t.className='effect-number';t.textContent=label;node.append(t);}$('#fx-layer').append(node);setTimeout(()=>node.remove(),(kind==='damage'?2000:kind==='frost'?1700:1250)+delay);}
 function projectile(from,to){const p=centerOf(from),q=centerOf(to);if(!p||!q)return;const n=document.createElement('div');n.className='scene-projectile';n.style.left=p.x+'px';n.style.top=p.y+'px';n.style.setProperty('--dx',(q.x-p.x)+'px');n.style.setProperty('--dy',(q.y-p.y)+'px');n.style.setProperty('--flip',q.x<p.x?-1:1);n.innerHTML=fxArt.projectile;$('#fx-layer').append(n);setTimeout(()=>n.remove(),550);}
 // Auras only use abilities already disclosed by the viewer's snapshot.
 function syncBattleAuras(state){
@@ -481,16 +482,16 @@ function syncBattleAuras(state){
    if(el){
     el.classList.toggle('aura-wut',active&&c.hp>0&&c.rage>0);
     el.classList.toggle('aura-metal',count('Metallschild')>0);
-    el.style.setProperty('--rage-glow',Math.min(14,5+Math.max(0,c.rage||0)/8)+'px');
+    el.style.setProperty('--rage-glow',Math.min(19,8+Math.max(0,c.rage||0)/8)+'px');
    }
   }
  }
  const ruhe=active?(state.ruhe_count||0):0;
  let atmosphere=layer.querySelector('.battle-atmosphere');
  if(!atmosphere){atmosphere=document.createElement('div');atmosphere.className='battle-atmosphere';atmosphere.setAttribute('aria-hidden','true');atmosphere.innerHTML='<div class="meadow-aura"></div><div class="calm-aura"></div><div class="snow-aura"></div>';layer.prepend(atmosphere);}
- atmosphere.style.setProperty('--meadow-alpha',green?Math.min(.75,.2+.12*green):0);
- atmosphere.style.setProperty('--calm-alpha',ruhe?Math.min(.65,.12+.12*ruhe):0);
- const flakes=atmosphere.querySelector('.snow-aura'), density=Math.min(120,snow*18);
+ atmosphere.style.setProperty('--meadow-alpha',green?Math.min(.85,.3+.15*green):0);
+ atmosphere.style.setProperty('--calm-alpha',ruhe?Math.min(.78,.22+.15*ruhe):0);
+ const flakes=atmosphere.querySelector('.snow-aura'), density=Math.min(192,snow*32);
  while(flakes.children.length>density)flakes.lastElementChild.remove();
  while(flakes.children.length<density){
   const i=flakes.children.length,n=document.createElement('i');n.style.left=((i*43.73)%100)+'%';n.style.setProperty('--drift',((i*37)%85-42)+'px');n.style.setProperty('--flake-size',(2+i%4)+'px');n.style.animationDuration=(4+(i*17%50)/10)+'s';n.style.animationDelay=-(i*13%70)/10+'s';flakes.append(n);
@@ -503,7 +504,7 @@ function animateChanges(old,state){
  for(const [side,p] of [['friend',state.players[state.viewer]],['enemy',state.players[1-state.viewer]]]){
   const before=old.players[p.pid];if(!before)continue;const own=actor(side),other=actor(side==='friend'?'enemy':'friend');
   const frost=Math.max(0,(p.snow_health_lost||0)-(before.snow_health_lost||0));
-  if(frost){motion(own,'frost-hit',900);effectAt(own,'frost','−'+frost);}
+  if(frost){motion(own,'frost-hit',1500);effectAt(own,'frost','−'+frost);}
   const ordinaryLoss=Math.max(0,before.hp-p.hp-frost);
   if(ordinaryLoss){const resolved=[...state.stack].reverse().find(x=>x.status===1&&x.owner!==p.pid&&(x.target===p.name||!x.target));const source=resolved?actor(sideOf(resolved.owner),resolved.source_id):other;const self=[...state.stack].reverse().find(x=>x.status===1&&x.owner===p.pid&&x.name==='Seelenschlag');if(source&&!self){motion(source,'casting');projectile(source,own);}motion(own,'hit',900);effectAt(own,'damage','−'+ordinaryLoss,source&&!self?240:0);}
   if(p.hp>before.hp){motion(own,'casting');effectAt(own,'heal','+'+(p.hp-before.hp));}
@@ -557,8 +558,8 @@ function botChoice(kind,state){
     const target=state.players[Number(kind.slice('ability:'.length))];
     return {char:{pid:target.pid,kind:'player'},ab_id:target.attacks[0].ab_id};
   }
-  if(kind==='copy-ability'){
-    const ab_id=state.copy_targets[0];
+  if(kind==='copy-ability'||kind==='mind-control'){
+    const ab_id=(kind==='copy-ability'?state.copy_targets:state.mind_control_targets)[0];
     for(const player of state.players){
       if(player.attacks.some(a=>a.ab_id===ab_id))return {char:{pid:player.pid,kind:'player'},ab_id};
       const monster=player.monsters.find(m=>m.attacks.some(a=>a.ab_id===ab_id));
@@ -590,14 +591,15 @@ function chooseUI(kind,state,promptId){
       }).join('')+'</div>';
       if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
     }else{
-      const eligible=kind==='copy-ability'?new Set(state.copy_targets):null;
+      const allowed=kind==='copy-ability'?state.copy_targets:kind==='mind-control'?state.mind_control_targets:null;
+      const eligible=allowed?new Set(allowed):null;
       content=chars.map((p,i)=>{
         const abilities=eligible?p.attacks.filter(a=>eligible.has(a.ab_id)):p.attacks;
         if(eligible&&!abilities.length)return '';
         return `<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${abilities.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`;
       }).join('');
     }
-    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
+    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='mind-control'?'Choose an opposing ability':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
     const secret=state.target_secret;
     const subtitle=secret?`${escape(secret.name)} triggered · ${escape(secret.description)}`:'';
     const review='<button type="button" class="button secondary" id="review-board">Review board</button>';

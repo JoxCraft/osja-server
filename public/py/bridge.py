@@ -109,7 +109,7 @@ class Client:
             self.pending_secret_target = dict(name=name, description=description)
         note(self.pid, engine_message(text, attack))
     async def win(self): return True
-    async def choose(self, kind, copy_targets=None):
+    async def choose(self, kind, copy_targets=None, *, mind_control_targets=None):
         if js is None: raise RuntimeError('No selection client')
         state = snapshot(self.pid)
         if self.pending_secret_target is not None:
@@ -117,6 +117,8 @@ class Client:
             self.pending_secret_target = None
         if copy_targets is not None:
             state['copy_targets'] = copy_targets
+        if mind_control_targets is not None:
+            state['mind_control_targets'] = mind_control_targets
         result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
         if result is None: raise ValueError('Selection cancelled')
         return json.loads(str(result))
@@ -126,11 +128,13 @@ class Client:
         result = await self.choose('character-optional' if optional else 'character')
         if result is None: return None
         return resolve_char(result)
-    async def getatktarget(self, friendly_ability_pid=None, *, copy_owner=None):
+    async def getatktarget(self, friendly_ability_pid=None, *, copy_owner=None, mind_control_targets=None):
         if friendly_ability_pid is None:
             friendly_ability_pid = self.original_friendly_ability_pid
             self.original_friendly_ability_pid = None
-        if copy_owner is None:
+        if mind_control_targets is not None:
+            result = await self.choose('mind-control', mind_control_targets=[id(ab) for ab in mind_control_targets])
+        elif copy_owner is None:
             kind = 'ability' if friendly_ability_pid is None else f'ability:{friendly_ability_pid}'
             result = await self.choose(kind)
         else:
@@ -144,6 +148,8 @@ class Client:
             raise ValueError('Choose one of the casting side’s abilities.')
         ab = next((a for a in char.stats.attacken if id(a)==int(result['ab_id'])),None)
         if ab is None: raise ValueError('That ability is no longer available.')
+        if mind_control_targets is not None and not any(ability is ab for ability in mind_control_targets):
+            raise ValueError('Choose an opposing ability other than Gedankenkontrolle.')
         if copy_owner is not None and (char is not copy_owner or not eng.can_copy_alles(copy_owner, ab)):
             raise ValueError('Choose one of the casting character’s abilities without a limited-use or Super keyword.')
         if char.spieler_id != self.pid and not char.is_monster and not any(item is ab for item in game.clients[self.pid].spieler.atk_known):
