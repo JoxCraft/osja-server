@@ -302,3 +302,7 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .frost-hit svg{animation:frostFlash 1.4s ease-out}
 @keyframes frostFlash{0%,30%{filter:brightness(1.6) saturate(.4) drop-shadow(0 0 9px #aeeaff)}100%{filter:none}}
 @media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.grass-tuft,.ruhe-star,.aura-metal::after,.frost-hit svg{animation:none}}
+
+/* Gleichheit: a stationary, neutral synchronization rune, not a hit. */
+.effect-equality{animation:equalityFx 1.15s ease-in-out both;filter:drop-shadow(0 0 8px #cbdff5)}
+@keyframes equalityFx{0%{opacity:0;transform:scale(.75)}25%{opacity:1;transform:scale(1)}65%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}

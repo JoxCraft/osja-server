@@ -1210,6 +1210,10 @@ async def attacken_ausführen(lobby: Lobby):
                             for mon in lobby.clients[atk.owner.spieler_id].spieler.monster:
                                 erhalte_leben(mon, 50)
                         case "Gleichheit":
+                            target_stats = lobby.clients[atk.owner.spieler_id - 1].spieler.stats
+                            source_stats = lobby.clients[atk.owner.spieler_id].spieler.stats
+                            target_stats.visual_equalized = getattr(target_stats, "visual_equalized", 0) + 1
+                            target_stats.visual_equalized_delta = getattr(target_stats, "visual_equalized_delta", 0) + source_stats.leben - target_stats.leben
                             lobby.clients[atk.owner.spieler_id - 1].spieler.stats.leben = lobby.clients[
                                 atk.owner.spieler_id].spieler.stats.leben
                             lobby.clients[atk.owner.spieler_id - 1].spieler.stats.maxLeben = lobby.clients[

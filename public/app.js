@@ -453,6 +453,7 @@ function motion(el,cls,duration=720){if(!el)return;let timers=fxTimers.get(el);i
 function actor(side,id){return id!=null?$('#'+side+'-monsters').querySelector('[data-visual="'+String(id).replace(/[^0-9-]/g,'')+'"] .monster-sprite'):$('#'+side+'-hero .fighter-sprite');}
 function centerOf(el){const r=el?.getBoundingClientRect(),s=$('.arena-panel').getBoundingClientRect();return r&&r.width?{x:r.left+r.width*.5-s.left,y:r.top+r.height*.46-s.top}:null;}
 const fxArt={
+ equality:'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="43" fill="#dbe8f515" stroke="#e4eefc" stroke-width="2"/><circle cx="50" cy="50" r="35" fill="none" stroke="#a8bfd9" stroke-width="1"/><path d="M27 39h46v7H27zM27 54h46v7H27z" fill="#eff6ff"/><path d="M50 0v9m0 82v9M0 50h9m82 0h9" stroke="#eff6ff" stroke-width="3"/></svg>',
  frost:'<svg viewBox="0 0 100 100"><g fill="#e7faff" stroke="#9cdcf8" stroke-width="1.5"><path d="M50 5 56 39 85 17 64 46 95 50 64 56 84 85 56 65 50 95 44 65 15 85 36 56 5 50 36 44 15 15 44 36Z"/><path d="M16 9 23 22 12 27ZM81 65 94 71 86 83ZM8 70 21 75 13 89Z"/></g></svg>',
  projectile:'<svg viewBox="0 0 90 54"><path d="M4 27 45 14 71 17 86 27 71 37 45 40Z" fill="#edb866" opacity=".35"/><path d="M15 27 55 20 74 27 55 34Z" fill="#ffd68a"/><path d="M58 25 76 27 58 29Z" fill="#fff5c9"/></svg>',
  damage:'<svg viewBox="0 0 100 100"><path d="M12 78 78 10 66 43 91 29 36 90 42 60Z" fill="#f8d69c"/><path d="M12 78 78 10 58 45 36 90Z" fill="#fff3d3"/><g fill="#e8876b"><path d="M7 39h10v10H7zM80 68h9v9h-9zM48 5h7v7h-7zM12 89h6v6h-6z"/></g></svg>',
@@ -532,9 +533,13 @@ function animateChanges(old,state){
   const before=old.players[p.pid];if(!before)continue;const own=actor(side),other=actor(side==='friend'?'enemy':'friend');
   const frost=Math.max(0,(p.snow_health_lost||0)-(before.snow_health_lost||0));
   if(frost){motion(own,'frost-hit',1500);effectAt(own,'frost','−'+frost);}
-  const ordinaryLoss=Math.max(0,before.hp-p.hp-frost);
+  const equalized=(p.equalized||0)>(before.equalized||0);
+  const equalDelta=(p.equalized_delta||0)-(before.equalized_delta||0);
+  if(equalized){effectAt(own,'equality');effectAt(other,'equality');}
+  const ordinaryDelta=p.hp-before.hp-equalDelta;
+  const ordinaryLoss=Math.max(0,-ordinaryDelta-frost);
   if(ordinaryLoss){const resolved=[...state.stack].reverse().find(x=>x.status===1&&x.owner!==p.pid&&(x.target===p.name||!x.target));const source=resolved?actor(sideOf(resolved.owner),resolved.source_id):other;const self=[...state.stack].reverse().find(x=>x.status===1&&x.owner===p.pid&&x.name==='Seelenschlag');if(source&&!self){motion(source,'casting');projectile(source,own);}motion(own,'hit',900);effectAt(own,'damage','−'+ordinaryLoss,source&&!self?240:0);}
-  if(p.hp>before.hp){motion(own,'casting');effectAt(own,'heal','+'+(p.hp-before.hp));}
+  if(ordinaryDelta>0){motion(own,'casting');effectAt(own,'heal','+'+ordinaryDelta);}
   if(p.rage>before.rage)effectAt(own,'rage','+'+(p.rage-before.rage));
   if(p.shields>before.shields)effectAt(own,'shield');
   if(p.secret_count>before.secret_count)effectAt(own,'secret');

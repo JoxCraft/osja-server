@@ -309,6 +309,7 @@ def member(char,pid,index=None,viewer=0):
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
         snow_health_lost=getattr(st,'visual_snow_health_lost',0),
+        equalized=getattr(st,'visual_equalized',0),equalized_delta=getattr(st,'visual_equalized_delta',0),
         secret_count=len(st.geheimnisse),secrets=secrets,
         attacks=[ability(char,a,own) for a in shown],attack_count=len(st.attacken),
         used=list(st.atk_eingesetzt),attacks_used=st.n_attacken,secrets_triggered=len(st.ausgelöst),
