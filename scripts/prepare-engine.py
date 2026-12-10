@@ -27,6 +27,17 @@ assert "                if (not owner.is_monster) and (attacke not in lobby.clie
 completed = completed.replace("                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", "                e_atk.played_keywords = sorted(k.name for k in keys)\n                if (not owner.is_monster) and (attacke not in lobby.clients[id - 1].spieler.atk_known):", 1)
 assert "                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)" in completed
 completed = completed.replace("                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", "                                        e_atk.played_keywords = sorted(k.name for k in keys)\n                                        lobby.stack.attacken.append(e_atk)\n                                        await attacken_ausführen(lobby)", 1)
+# Gedankenkontrolle spends a use from the target's effective limit, including Zweite Chance.
+mind_control_limit = """                                    allowed = True
+                                    for key in keys:
+                                        if key.category == 0:
+                                            if t_atk.n_used >= key.value:"""
+assert mind_control_limit in completed
+completed = completed.replace(mind_control_limit, """                                    zweite_chance = any(ab.attacke is Zweite_Chance for ab in t_1.stats.attacken)
+                                    allowed = True
+                                    for key in keys:
+                                        if key.category == 0:
+                                            if t_atk.n_used >= key.value + zweite_chance:""", 1)
 # Restrict ability buffs before revealing the selected target to the other player.
 ask_start = completed.index('async def ask_targets(')
 ask_end = completed.index('\n\nasync def attacke_gewählt(', ask_start)

@@ -121,6 +121,36 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_mind_control_uses_the_targets_second_chance_limit(self):
+        for target_bonus, used, allowed in ((True, 1, True), (False, 1, False), (True, 2, False)):
+            with self.subTest(target_bonus=target_bonus, used=used):
+                duel, target, caster = game(ext)
+                duel.turntime = 7
+                duel.priority = caster.spieler_id
+                duel.n_gelbe_Karte = 1
+                yellow_card = ext.AttackeBesitz(ext.Gelbe_Karte)
+                yellow_card.n_used = used
+                target.stats.attacken = [yellow_card]
+                if target_bonus:
+                    target.stats.attacken.append(ext.AttackeBesitz(ext.Zweite_Chance))
+                mind_control = ext.AttackeBesitz(ext.Gedankenkontrolle)
+                caster.stats.attacken = [mind_control, ext.AttackeBesitz(ext.Zweite_Chance)]
+
+                async def choose_ability():
+                    return target, yellow_card
+
+                async def choose_character():
+                    return target
+
+                client = duel.clients[caster.spieler_id].client
+                client.getatktarget = choose_ability
+                client.getcharactertarget = choose_character
+                await ext.attacke_einsetzen(duel, caster, mind_control)
+
+                self.assertEqual(yellow_card.n_used, used + int(allowed))
+                self.assertEqual(target.stats.leben, 250 if allowed else 500)
+                self.assertEqual(duel.n_gelbe_Karte, 2 if allowed else 1)
+
     async def test_no_damage_secret_gained_at_turn_boundary_waits_for_the_next_opposing_turn(self):
         for boundary, pid in ((5, 1), (10, 0)):
             for index in (1, 3, 5):

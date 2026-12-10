@@ -1120,10 +1120,11 @@ async def attacken_ausführen(lobby: Lobby):
                                     is_first_slot = not eingesetzt[0]
                                     imt = ((time // 5) % 2 != (id == start))
                                     keys = set(t_atk.attacke.keywords) | set(t_atk.x_keywords)
+                                    zweite_chance = any(ab.attacke is Zweite_Chance for ab in t_1.stats.attacken)
                                     allowed = True
                                     for key in keys:
                                         if key.category == 0:
-                                            if t_atk.n_used >= key.value:
+                                            if t_atk.n_used >= key.value + zweite_chance:
                                                 allowed = False
                                         if key.category == 1:
                                             if (last - ((not imt) * (2 * (is_first_slot) - 1))) // 2 < key.value:
