@@ -274,15 +274,23 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .action-footer .pass-button{flex-shrink:0;}
 
 /* Persistent, non-interactive battlefield effects. */
-.battle-atmosphere,.snow-aura,.battle-floor-effects,.meadow-aura,.calm-aura{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.battle-atmosphere,.snow-aura,.battle-floor-effects,.meadow-aura{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .battle-atmosphere{isolation:isolate}
 .battle-floor-effects{z-index:1}
 .meadow-aura{top:73%;bottom:3%;overflow:hidden}
 .grass-tuft{position:absolute;display:block;height:auto;opacity:1;overflow:visible;transform-origin:50% 100%;animation:grassSway 3.8s steps(2,end) infinite alternate}
 @keyframes grassSway{from{transform:skewX(-4deg)}to{transform:skewX(4deg)}}
-.calm-aura{top:66%;bottom:6%;display:grid;place-items:center}
-.calm-seal{width:94%;height:100%;opacity:.82;animation:calmSealPulse 5s ease-in-out infinite alternate}
-@keyframes calmSealPulse{from{opacity:.55}to{opacity:.88}}
+.battle-background.ruhe-night{background:linear-gradient(#080e25 0%,#14213e 40%,#293754 66%,#202c42 68%,#141b2a 100%)}
+.battle-background.ruhe-night .mountains.far{background:#202c48}
+.battle-background.ruhe-night .mountains.near{background:#141e34}
+.battle-background.ruhe-night .ground{background:repeating-linear-gradient(90deg,transparent 0 86px,#29364b 86px 88px),repeating-linear-gradient(0deg,#1d293b 0 22px,#2d3b51 22px 24px);border-top-color:#4b5972}
+.battle-background.ruhe-night .distant-moon{background:#dce7fa;opacity:.85}
+.ruhe-stars{position:absolute;inset:0 0 36%;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .7s ease}
+.ruhe-starry .ruhe-stars{opacity:1;visibility:visible}
+.ruhe-star{position:absolute;width:var(--star-size);height:var(--star-size);background:#dbe8ff;opacity:.78;animation:ruheTwinkle var(--star-duration,5s) steps(4,end) infinite alternate}
+.ruhe-star:nth-child(3n){background:#a9c5f0}
+.ruhe-star.bright{background:#f2f6ff;clip-path:polygon(43% 0,57% 0,57% 43%,100% 43%,100% 57%,57% 57%,57% 100%,43% 100%,43% 57%,0 57%,0 43%,43% 43%)}
+@keyframes ruheTwinkle{from{opacity:.42}to{opacity:1}}
 .snow-aura i{position:absolute;top:-8px;width:var(--flake-size);height:var(--flake-size);background:#f5fbff;opacity:.72;clip-path:polygon(50% 0,100% 35%,75% 100%,10% 85%,0 30%);animation:snowDrift linear infinite;filter:drop-shadow(0 0 2px #bde8ff)}
 @keyframes snowDrift{from{transform:translate(0,-8px) rotate(0)}to{transform:translate(var(--drift),600px) rotate(220deg)}}
 
@@ -293,4 +301,4 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .effect-frost .effect-number{color:#d9f6ff;text-shadow:0 1px 3px #142c4c}
 .frost-hit svg{animation:frostFlash 1.4s ease-out}
 @keyframes frostFlash{0%,30%{filter:brightness(1.6) saturate(.4) drop-shadow(0 0 9px #aeeaff)}100%{filter:none}}
-@media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.grass-tuft,.calm-seal,.aura-metal::after,.frost-hit svg{animation:none}}
+@media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.grass-tuft,.ruhe-star,.aura-metal::after,.frost-hit svg{animation:none}}

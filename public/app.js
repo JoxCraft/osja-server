@@ -490,9 +490,9 @@ function syncBattleAuras(state){
  let atmosphere=layer.querySelector('.battle-atmosphere');
  if(!atmosphere){atmosphere=document.createElement('div');atmosphere.className='battle-atmosphere';atmosphere.setAttribute('aria-hidden','true');atmosphere.innerHTML='<div class="snow-aura"></div>';layer.prepend(atmosphere);}
  let floor=arena.querySelector('.battle-floor-effects');
- if(!floor){floor=document.createElement('div');floor.className='battle-floor-effects';floor.setAttribute('aria-hidden','true');floor.innerHTML='<div class="calm-aura"></div><div class="meadow-aura"></div>';arena.querySelector('.battle-background').after(floor);}
+ if(!floor){floor=document.createElement('div');floor.className='battle-floor-effects';floor.setAttribute('aria-hidden','true');floor.innerHTML='<div class="meadow-aura"></div>';arena.querySelector('.battle-background').after(floor);}
  // The floor artwork is separate from the foreground combat effects.
- const meadow=floor.querySelector('.meadow-aura'), calm=floor.querySelector('.calm-aura');
+ const meadow=floor.querySelector('.meadow-aura');
  if(meadow.dataset.count!==String(green)){
   meadow.dataset.count=String(green);
   const count=Math.min(96,green*24);
@@ -504,9 +504,19 @@ function syncBattleAuras(state){
    return '<svg class="grass-tuft" viewBox="0 0 24 20" shape-rendering="crispEdges" style="left:'+x+'%;top:'+y+'%;width:'+size+'px;animation-delay:-'+(i*13%40)/10+'s" aria-hidden="true"><path fill="#183d29" d="M2 18h20v2H2zM3 16h18v2H3z"/><path fill="#387a3d" d="M3 5h3v5h3v5h3V2h3v11h3V7h3v9h-3v2H6v-5H3z"/><path fill="#76bf4c" d="M3 5h3v5H3zM6 10h3v5H6zM12 2h3v11h-3zM18 7h3v6h-3z"/><path fill="#b5df70" d="M12 2h3v3h-3zM3 5h3v2H3zM18 7h3v2h-3z"/></svg>';
   }).join('');
  }
- if(calm.dataset.count!==String(ruhe)){
-  calm.dataset.count=String(ruhe);
-  calm.innerHTML=ruhe?'<svg class="calm-seal" viewBox="0 0 600 120" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g fill="none" stroke="#b3c9e6" stroke-width="1.5"><ellipse cx="300" cy="60" rx="263" ry="48" stroke-dasharray="2 7" opacity=".8"/><ellipse cx="300" cy="60" rx="243" ry="39"/><path d="M57 60h105m276 0h105M300 21v10m0 58v10M118 36l14 6m336-6-14 6M118 84l14-6m336 6-14-6"/><path d="M300 38l22 22-22 22-22-22zM300 48l12 12-12 12-12-12z"/>'+Array.from({length:Math.min(3,ruhe)},(_,i)=>'<ellipse cx="300" cy="60" rx="'+(223-i*24)+'" ry="'+(31-i*6)+'" opacity=".65"/>').join('')+'</g><g fill="#e1eafa"><path d="M57 55l5 5-5 5-5-5zM543 55l5 5-5 5-5-5zM300 17l4 4-4 4-4-4zM300 95l4 4-4 4-4-4z"/></g></svg>':'';
+ // Ruhe changes the landscape, not the characters or the combat UI.
+ const background=arena.querySelector('.battle-background');
+ background.classList.toggle('ruhe-night',ruhe>=1);
+ background.classList.toggle('ruhe-starry',ruhe>=2);
+ let stars=background.querySelector('.ruhe-stars');
+ if(!stars&&ruhe>=2){
+  stars=document.createElement('div');stars.className='ruhe-stars';stars.setAttribute('aria-hidden','true');
+  stars.innerHTML=Array.from({length:54},(_,i)=>{
+   const x=2+((i*37.137+11)%96),y=3+((i*19.731+7)%91);
+   const size=i%11===0?7:i%4===0?3:2;
+   return '<span class="ruhe-star'+(size===7?' bright':'')+'" style="left:'+x+'%;top:'+y+'%;--star-size:'+size+'px;--star-duration:'+(3+i%5)+'s;animation-delay:-'+((i*13)%47)/10+'s"></span>';
+  }).join('');
+  background.prepend(stars);
  }
  const flakes=atmosphere.querySelector('.snow-aura'), density=Math.min(192,snow*32);
  while(flakes.children.length>density)flakes.lastElementChild.remove();
@@ -887,7 +897,7 @@ $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
 $('#resign-button').onclick=()=>{if(!S.state||duelBusy())return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==='Escape'&&resumeTargetChoice){e.preventDefault();$('#resume-target').click();return;}if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){if(resumeTargetChoice)S.cancelChoice?.();S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';$('.battle-floor-effects')?.remove();setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){if(resumeTargetChoice)S.cancelChoice?.();S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';$('.battle-floor-effects')?.remove();$('.battle-background')?.classList.remove('ruhe-night','ruhe-starry');setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 function chatDuel(room){
   const guestProgress=new EventTarget();
   let guestRevision=0,chatJoining=false,joinError;
