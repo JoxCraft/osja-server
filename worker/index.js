@@ -71,7 +71,7 @@ export default {
         'cache-control':path==='/index.html'||path==='/'?'no-cache':'public, max-age=300',
         'x-content-type-options':'nosniff',
         'referrer-policy':'same-origin',
-        'content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdn.ably.com; connect-src 'self' https://cdn.jsdelivr.net https://*.ably.io https://*.ably-realtime.com https://*.ably.com wss://*.ably.io wss://*.ably-realtime.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://chatgpt.com"
+        'content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://cdn.ably.com; connect-src 'self' https://cdn.jsdelivr.net https://main.realtime.ably.net wss://main.realtime.ably.net https://*.ably.io https://*.ably-realtime.com https://*.ably.com wss://*.ably.io wss://*.ably-realtime.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://chatgpt.com"
       }});
     } catch {return json({error:'The room service could not complete this request.'},500);}
   }
