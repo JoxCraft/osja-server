@@ -211,6 +211,12 @@ no_damage_check = 'if geheimnis.trigger == 2:'
 assert completed.count(no_damage_check) == 4
 completed = completed.replace(no_damage_check,
                               'if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:')
+# Trigger all held turn-boundary secrets without skipping entries removed during resolution.
+# Snapshot the list so newly granted secrets cannot enter the current trigger batch.
+for secret_owner in ('pl', 'mon'):
+    secret_loop = f'for geheimnis in {secret_owner}.stats.geheimnisse:'
+    assert completed.count(secret_loop) == 4
+    completed = completed.replace(secret_loop, f'for geheimnis in list({secret_owner}.stats.geheimnisse):')
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 

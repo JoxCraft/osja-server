@@ -237,6 +237,46 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(duel.stack.attacken), 1)
         self.assertIsNone(duel.stack.attacken[0].t_atk)
 
+    async def test_prestige_restored_secret_six_copies_trigger_together(self):
+        for boundary, pid in ((5, 1), (10, 0)):
+            for monster_owner in (False, True):
+                with self.subTest(boundary=boundary, monster_owner=monster_owner):
+                    g, mage, enemy = game(ext)
+                    player = (mage, enemy)[pid]
+                    player.stop_start = True
+                    owner = player
+                    if monster_owner:
+                        ext.monster(g, player, 0, 50)
+                        owner = player.monster[0]
+                    g.turntime = boundary - 1
+                    secret = ext.all_geheimnisse[5]
+                    import copy
+                    owner.stats.ausgelöst.extend(copy.deepcopy(secret) for _ in range(4))
+                    g.stack.attacken.append(ext.AttackeEingesetzt(ext.Prestige, owner))
+                    await ext.attacken_ausführen(g)
+                    self.assertEqual(len(owner.stats.geheimnisse), 4)
+                    before = len(player.monster)
+                    await ext.passen(g)
+                    self.assertEqual(g.turntime, boundary)
+                    self.assertEqual(len(player.monster), before + 4)
+                    self.assertEqual(owner.stats.geheimnisse, [])
+                    self.assertEqual(len(owner.stats.ausgelöst), 8)
+
+    async def test_multiple_secret_eight_copies_trigger_without_retriggering_new_secrets(self):
+        for boundary, pid in ((5, 1), (10, 0)):
+            with self.subTest(boundary=boundary):
+                g, mage, enemy = game(ext)
+                owner = (mage, enemy)[pid]
+                owner.stop_start = True
+                g.turntime = boundary - 1
+                for _ in range(4):
+                    await ext.add_secret_to_secrets(g, owner, ext.all_geheimnisse[7])
+                with patch.object(ext, 'get_rnd_secrt', return_value=ext.all_geheimnisse[7]):
+                    await ext.passen(g)
+                self.assertEqual(g.turntime, boundary)
+                self.assertEqual(len(owner.stats.ausgelöst), 4)
+                self.assertEqual(len(owner.stats.geheimnisse), 4)
+
     async def test_no_damage_secret_gained_at_turn_boundary_waits_for_the_next_opposing_turn(self):
         for boundary, pid in ((5, 1), (10, 0)):
             for index in (1, 3, 5):
