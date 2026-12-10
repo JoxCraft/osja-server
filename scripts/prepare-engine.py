@@ -217,6 +217,10 @@ for secret_owner in ('pl', 'mon'):
     secret_loop = f'for geheimnis in {secret_owner}.stats.geheimnisse:'
     assert completed.count(secret_loop) == 4
     completed = completed.replace(secret_loop, f'for geheimnis in list({secret_owner}.stats.geheimnisse):')
+# Completed games end after the last window of displayed turn 50.
+turn_limit_anchor = "                lobby.turntime += 1\n                triggered = []"
+assert completed.count(turn_limit_anchor) == 1
+completed = completed.replace(turn_limit_anchor, "                # Turn indices are zero-based; 249 is End II of displayed turn 50.\n                if lobby.turntime >= 249:\n                    await check_winner(lobby)\n                    if lobby.winner is None:\n                        lobby.phase = 3\n                        lobby.winner = \"Tie\"\n                        for client in lobby.clients:\n                            await client.client.message(\"Turn limit reached: draw after 50 turns.\")\n                            await client.client.win()\n                    return\n                lobby.turntime += 1\n                triggered = []", 1)
 assert completed != source and 'await completed_cell_division' in completed
 completed += '''
 
