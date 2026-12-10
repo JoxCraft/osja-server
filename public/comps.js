@@ -172,7 +172,7 @@ export const builds=[
       "Sandsturm",
       "Wieder_normal"
     ],
-    "strategy": "Summon rabbits, teach Lebender Schild and repeatedly redirect attacks with Taunt. Use counters to protect the setup.",
+    "strategy": "Summon rabbits and teach them Karnickel or Sandsturm. Use Lebender Schild to give a rabbit Taunt and counters to protect the setup while Schild recharges.",
     "experimental": false
   },
   {

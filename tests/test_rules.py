@@ -249,7 +249,7 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                                  not killed_in_response)
 
     async def test_monster_lebenslehre_only_copies_its_own_eligible_abilities(self):
-        for source in ('mage', 'other_monster', 'limited', 'self'):
+        for source in ('mage', 'other_monster', 'limited', 'super', 'self'):
             with self.subTest(source=source):
                 g, mage, enemy = game(ext)
                 ext.monster(g, mage, 0, 50)
@@ -257,9 +257,10 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                 caster, recipient = mage.monster
                 caster.stats.atk_eingesetzt = (False, False)
                 teach = ext.AttackeBesitz(ext.Lebenslehre)
-                own_ability = ext.AttackeBesitz(ext.Lebender_Schild)
+                own_ability = ext.AttackeBesitz(ext.Geschenk_des_Lebens)
                 limited = ext.AttackeBesitz(ext.Finale)
-                caster.stats.attacken = [teach, own_ability, limited]
+                shield = ext.AttackeBesitz(ext.Lebender_Schild)
+                caster.stats.attacken = [teach, own_ability, limited, shield]
                 mage_ability = ext.AttackeBesitz(ext.Schwertschlag)
                 mage.stats.attacken = [mage_ability]
                 other_ability = recipient.stats.attacken[0]
@@ -267,6 +268,7 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                     'mage': (mage, mage_ability),
                     'other_monster': (recipient, other_ability),
                     'limited': (caster, limited),
+                    'super': (caster, shield),
                     'self': (caster, own_ability)
                 }[source]
                 async def choose(copy_owner):
@@ -280,13 +282,15 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaisesRegex(ValueError, 'casting character'):
                         await ext.attacke_gewählt(g, caster, teach)
                     self.assertEqual(teach.n_used, 0)
-                    self.assertFalse(any(a.attacke is ext.Lebender_Schild for a in recipient.stats.attacken))
+                    self.assertFalse(any(a.attacke is chosen.attacke for a in recipient.stats.attacken
+                                         if a is not other_ability))
                 else:
                     await ext.attacke_gewählt(g, caster, teach)
-                    self.assertTrue(any(a.attacke is ext.Lebender_Schild for a in recipient.stats.attacken))
+                    self.assertTrue(any(a.attacke is own_ability.attacke for a in recipient.stats.attacken))
 
     async def test_alles_oder_nichts_rejects_limited_super_and_other_characters(self):
-        for definition, enemy_target in ((ext.Finale, False), (ext.Konter, False), (ext.Hartes_Training, True)):
+        for definition, enemy_target in ((ext.Finale, False), (ext.Konter, False),
+                                         (ext.Lebender_Schild, False), (ext.Hartes_Training, True)):
             with self.subTest(ability=definition.name, enemy=enemy_target):
                 g, owner, enemy = game(ext)
                 copy = ext.AttackeBesitz(ext.Alles_oder_nichts)
@@ -510,6 +514,35 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((bridge.ability(other,limited)['used'],bridge.ability(other,limited)['limit']),(1,1))
         other.stats.attacken.append(bridge.eng.AttackeBesitz(bridge.eng.Zweite_Chance))
         self.assertEqual(bridge.ability(other,limited)['limit'],2)
+
+    @patch.object(bridge, 'eng', ext)
+    async def test_living_shield_uses_super_2_timing(self):
+        await bridge.start(['Alpha','Beta'],'completed')
+        await self.make_ready()
+        g=bridge.game
+        owner=g.clients[0].spieler
+        enemy=g.clients[1].spieler
+        shield=bridge.eng.AttackeBesitz(bridge.eng.Lebender_Schild)
+        owner.stats.attacken.append(shield)
+        g.starting=g.priority=0
+        g.turntime=2
+        owner.stats.atk_eingesetzt=(False,False)
+        enemy.stop_react=False
+        self.assertTrue(bridge.ability(owner,shield)['available'])
+        await bridge.eng.attacke_einsetzen(g,owner,shield,t_1=owner)
+        self.assertTrue(owner.stats.spott)
+        self.assertEqual(bridge.ability(owner,shield)['keywords'],['Super2'])
+        self.assertEqual(bridge.ability(owner,shield)['cooldown'],2)
+        owner.stats.atk_eingesetzt=(False,False)
+        for timestamp,cooldown in ((12,1),(22,0)):
+            g.turntime=timestamp
+            g.priority=0
+            shown=bridge.ability(owner,shield)
+            self.assertEqual((shown['cooldown'],shown['available']),(cooldown,cooldown==0))
+        g.stack.attacken.append(ext.AttackeEingesetzt(ext.Waffen_weg,enemy))
+        await ext.attacken_ausführen(g)
+        self.assertEqual(bridge.ability(owner,shield)['cooldown'],2)
+        self.assertFalse(bridge.ability(owner,shield)['available'])
 
     async def test_wachsames_auge_lock_uses_engine_reuse_timing(self):
         await self.make_ready()
