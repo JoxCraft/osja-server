@@ -131,9 +131,10 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
         opponent.stats.attacken = [all_or_nothing, strike, mission]
         original_slots = opponent.stats.atk_eingesetzt
 
-        async def choose_ability(copy_owner=None):
+        async def choose_ability(copy_owner=None, mind_control_targets=None):
             self.assertEqual(duel.priority, caster.spieler_id)
             if copy_owner is None:
+                self.assertIn(all_or_nothing, mind_control_targets)
                 return opponent, all_or_nothing
             self.assertIs(copy_owner, opponent)
             return opponent, strike
@@ -185,7 +186,8 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                 mind_control = ext.AttackeBesitz(ext.Gedankenkontrolle)
                 caster.stats.attacken = [mind_control, ext.AttackeBesitz(ext.Zweite_Chance)]
 
-                async def choose_ability():
+                async def choose_ability(mind_control_targets):
+                    self.assertIn(yellow_card, mind_control_targets)
                     return target, yellow_card
 
                 async def choose_character():
@@ -199,6 +201,41 @@ class CompletedRules(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(yellow_card.n_used, used + int(allowed))
                 self.assertEqual(target.stats.leben, 250 if allowed else 500)
                 self.assertEqual(duel.n_gelbe_Karte, 2 if allowed else 1)
+
+    async def test_mind_control_excludes_both_cards_with_its_name(self):
+        for definition in (ext.Gedankenkontrolle, ext.Gedankenkontrolle2):
+            with self.subTest(card_type=definition.type):
+                duel, caster, opponent = game(ext)
+                control = ext.AttackeBesitz(ext.Gedankenkontrolle)
+                forbidden = ext.AttackeBesitz(definition)
+                strike = ext.AttackeBesitz(ext.Sicherer_Schlag)
+                caster.stats.attacken = [control]
+                opponent.stats.attacken = [forbidden, strike]
+
+                async def choose_ability(mind_control_targets):
+                    self.assertEqual(mind_control_targets, [strike])
+                    return opponent, forbidden
+
+                duel.clients[0].client.getatktarget = choose_ability
+                with self.assertRaisesRegex(ValueError, 'other than Gedankenkontrolle'):
+                    await ext.attacke_einsetzen(duel, caster, control)
+                self.assertEqual(forbidden.n_used, 0)
+                self.assertEqual(len(duel.stack.attacken), 1)
+
+    async def test_mind_control_reveals_when_no_valid_target_exists(self):
+        duel, caster, opponent = game(ext)
+        control = ext.AttackeBesitz(ext.Gedankenkontrolle)
+        opponent.stats.attacken = [ext.AttackeBesitz(ext.Gedankenkontrolle)]
+        caster.stats.attacken = [control]
+
+        async def unexpected_prompt(**kwargs):
+            self.fail('No target prompt is needed when every opposing ability is ineligible.')
+
+        duel.clients[0].client.getatktarget = unexpected_prompt
+        await ext.attacke_einsetzen(duel, caster, control)
+        self.assertIn(opponent.stats.attacken[0], caster.atk_known)
+        self.assertEqual(len(duel.stack.attacken), 1)
+        self.assertIsNone(duel.stack.attacken[0].t_atk)
 
     async def test_no_damage_secret_gained_at_turn_boundary_waits_for_the_next_opposing_turn(self):
         for boundary, pid in ((5, 1), (10, 0)):

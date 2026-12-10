@@ -84,6 +84,7 @@ function description(a){
   if(a.name==='Heilung'&&a.type===1)return 'Restore up to 80 health to a character.';
   if(a.name==='Schwertschlag'&&a.type===1)return 'Deal 80 damage to a character.';
   if(a.name==='Gedankenkontrolle'&&a.type===1)return 'A chosen character deals 60 damage to itself.';
+  if(a.name==='Gedankenkontrolle'&&(S.mode!=='original'||a.key))return descriptions[a.name]+' Gedankenkontrolle cannot be chosen.';
   if(a.name==='Wachsames Auge'&&a.type===1)return 'Reveal the opposing player’s abilities.';
   if(a.name==='Schaden')return a.text.replace('Schaden','damage');
   return descriptions[nameOf(a)]||a.text;
@@ -519,8 +520,8 @@ function botChoice(kind,state){
     const target=state.players[Number(kind.slice('ability:'.length))];
     return {char:{pid:target.pid,kind:'player'},ab_id:target.attacks[0].ab_id};
   }
-  if(kind==='copy-ability'){
-    const ab_id=state.copy_targets[0];
+  if(kind==='copy-ability'||kind==='mind-control'){
+    const ab_id=(kind==='copy-ability'?state.copy_targets:state.mind_control_targets)[0];
     for(const player of state.players){
       if(player.attacks.some(a=>a.ab_id===ab_id))return {char:{pid:player.pid,kind:'player'},ab_id};
       const monster=player.monsters.find(m=>m.attacks.some(a=>a.ab_id===ab_id));
@@ -552,14 +553,15 @@ function chooseUI(kind,state,promptId){
       }).join('')+'</div>';
       if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
     }else{
-      const eligible=kind==='copy-ability'?new Set(state.copy_targets):null;
+      const allowed=kind==='copy-ability'?state.copy_targets:kind==='mind-control'?state.mind_control_targets:null;
+      const eligible=allowed?new Set(allowed):null;
       content=chars.map((p,i)=>{
         const abilities=eligible?p.attacks.filter(a=>eligible.has(a.ab_id)):p.attacks;
         if(eligible&&!abilities.length)return '';
         return `<div class="target-side-label">${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</div><div class="target-ability-list">${abilities.map(a=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-ability-target="${a.ab_id}" data-character="${i}"><div><h3>${escape(nameOf(a))}</h3><p>${escape(description(a))}</p>${previewKeywords(a.keywords)}</div>${icon('cards')}</button>`).join('')||'<p class="form-hint">No revealed abilities.</p>'}</div>`;
       }).join('');
     }
-    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
+    const title=kind==='copy-ability'?'Choose an ability to copy':kind==='mind-control'?'Choose an opposing ability':kind==='stack'?'Choose an ability on the stack':kind.startsWith('ability')?'Choose a character’s ability':'Choose your target';
     const secret=state.target_secret;
     const subtitle=secret?`${escape(secret.name)} triggered · ${escape(secret.description)}`:'';
     const review='<button type="button" class="button secondary" id="review-board">Review board</button>';
