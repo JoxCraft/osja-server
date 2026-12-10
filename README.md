@@ -49,6 +49,14 @@ The host browser runs the original Python engine using Pyodide. **Keep the host 
 
 The **Rules** tab explains timing slots, damage, keywords, all 10 secrets, monsters and the original source quirks. Ability cards retain their original German names and include English summaries; inspecting a card also shows its original German text.
 
+## Play against ChatGPT
+
+1. Create a private room in your usual browser and keep the host tab open.
+2. In a regular conversation in the ChatGPT desktop app, open the built-in browser in a separate guest tab and visit the room invite with `&chat=1` appended. An invite ending in `?room=ABCD2345` becomes `?room=ABCD2345&chat=1`.
+3. Check **Site tools** in the built-in browser, then ask ChatGPT to use the OSJA tools to join as your opponent, choose its own loadout, and play its turns.
+
+This requires a ChatGPT desktop account with [Site tools](https://help.openai.com/en/articles/20001423-using-site-tools-in-the-chatgpt-desktop-app). The tools act from the guest seat and show the same information as a human guest. Keep both tabs open. If a conversation turn ends while the match is waiting on a move, ask ChatGPT to continue.
+
 ## Original and Completed rules
 
 - **Original:** executes the submitted Python engine unchanged, including its quirks and unfinished abilities.
