@@ -4,6 +4,7 @@ import dataclasses
 import json
 import random
 import engine as eng
+import practice_bot
 
 try:
     from js import osjaBridge as js
@@ -123,6 +124,8 @@ class Client:
         if result is None: raise ValueError('Selection cancelled')
         return json.loads(str(result))
     async def getcharactertarget(self):
+        if practice and self.pid == 1:
+            return await self.bot_targets().getcharactertarget()
         optional = self.targeting_split and self.character_asks == 1 and mode == 'completed'
         self.character_asks += 1
         result = await self.choose('character-optional' if optional else 'character')
@@ -132,6 +135,9 @@ class Client:
         if friendly_ability_pid is None:
             friendly_ability_pid = self.original_friendly_ability_pid
             self.original_friendly_ability_pid = None
+        if practice and self.pid == 1:
+            return await self.bot_targets().getatktarget(friendly_ability_pid, copy_owner=copy_owner,
+                                                         mind_control_targets=mind_control_targets)
         if mind_control_targets is not None:
             result = await self.choose('mind-control', mind_control_targets=[id(ab) for ab in mind_control_targets])
         elif copy_owner is None:
@@ -160,10 +166,20 @@ class Client:
         announce(game.clients[self.pid].spieler.name+' targets '+label(char)+' · '+ab.attacke.name+'.')
         return char,ab
     async def getstacktarget(self):
+        if practice and self.pid == 1:
+            return await self.bot_targets().getstacktarget()
         idx = int(await self.choose('stack'))
         if idx<0 or idx>=len(game.stack.attacken) or game.stack.attacken[idx].ausgeführt != 0:
             raise ValueError('Select an unresolved ability on the stack.')
         return idx
+
+    def bot_targets(self):
+        policy = practice_bot.TargetPolicy(game, self.pid)
+        if self.pending_secret_target is not None:
+            number = int(self.pending_secret_target['name'].removeprefix('Secret '))
+            policy.secret = eng.all_geheimnisse[number - 1].attacke
+            self.pending_secret_target = None
+        return policy
 
 def resolve_char(desc):
     pid = int(desc['pid'])
@@ -176,15 +192,7 @@ def resolve_char(desc):
     return player
 
 def available(owner,ab):
-    if game.phase!=2 or game.priority != owner.spieler_id: return False
-    targets=ab.attacke.targets
-    if targets[2] and not any((targets[0],targets[1],targets[3])) and not any(a.ausgeführt == 0 for a in game.stack.attacken):
-        return False
-    myturn=eng.is_my_turn(game,owner)
-    used=owner.stats.atk_eingesetzt
-    return eng.is_possible(set(ab.attacke.keywords)|set(ab.x_keywords),game.turntime//5-ab.last_used//5,
-        ab.n_used,any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken),
-        not game.reaktion and myturn and game.turntime%5==2,myturn,not used[0],used!=(True,True))
+    return practice_bot.can_play(game, owner, ab, eng)
 
 def cooldown_cycles(owner,ab):
     """Remaining reuse cycles at the current slot, excluding priority and other play restrictions.
@@ -341,19 +349,15 @@ def snapshot(viewer=0):
 async def start(names, selected_mode='completed', is_practice=False):
     global game,picks,payments,messages,mode,practice,rematches
     install_monster_artwork(eng)
+    previous_bot_loadout = picks.get(1) if practice else None
     picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
     game=eng.Lobby('osja',clients=[eng.Client(Client(i),eng.Spieler(i,str(name))) for i,name in enumerate(names)])
     for cl in game.clients:
         cl.spieler.stop_react=True
+    random.seed()
     if practice:
-        random.seed(1)
-        eng.atk_entschieden(game,game.clients[0],[eng.Schwertschlag,eng.Konter,eng.Heilung,eng.Messerstich],
-                          game.clients[1],[eng.Schwertschlag,eng.Seelenschlag,eng.Wand,eng.Vorbereitung])
-        await eng.leben_zahlen(game,game.clients[0],0,game.clients[1],0)
-        announce('Practice started. You have priority. Choose an ability.')
-    else:
-        random.seed()
-        announce('Both duelists are here. Choose your abilities in secret.')
+        await dispatch(1, 'pick', practice_bot.new_loadout(previous_bot_loadout))
+    announce('Both duelists are here. Choose your abilities in secret.')
     return True
 
 async def dispatch(pid,action,data=None):
@@ -383,6 +387,8 @@ async def dispatch(pid,action,data=None):
             lists=[[getattr(eng,k) for k in picks[p]['base']+picks[p]['skirmishes']] for p in (0,1)]
             eng.atk_entschieden(game,game.clients[0],lists[0],game.clients[1],lists[1])
             announce('Loadouts locked. Bid health to decide who goes first.')
+            if practice:
+                await dispatch(1, 'bid', {'amount': practice_bot.bid(game.clients[1].spieler)})
     elif action=='bid':
         if game.phase!=1 or pid in payments: raise ValueError('Your bid is already locked.')
         amount=max(0,int(data.get('amount',0)));amount=amount//5*5
@@ -413,6 +419,17 @@ async def dispatch(pid,action,data=None):
         finally:
             client.targeting_split=False
             client.original_friendly_ability_pid = None
+    elif action=='bot':
+        if not practice or pid != 1 or game.phase != 2 or game.priority != pid:
+            raise ValueError('The practice opponent has no priority.')
+        move = await practice_bot.choose_move(game)
+        if move is None:
+            announce(player.name+' passes priority.')
+        else:
+            owner = practice_bot.character(game, pid, move.owner)
+            ability = owner.stats.attacken[move.slot]
+            announce(player.name+' plays '+ability.attacke.name.removesuffix(' (WIP)')+'.')
+        await practice_bot.apply(game, move)
     elif action=='resign':
         if game.phase==3: return False
         game.winner=game.clients[1-pid].spieler.name;game.phase=3

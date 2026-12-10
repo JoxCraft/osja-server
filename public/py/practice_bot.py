@@ -1,0 +1,747 @@
+"""Bounded, imperfect-information search for the local practice opponent."""
+
+import copy
+import random
+import time
+from dataclasses import dataclass, replace
+from itertools import islice
+
+import engine as eng
+
+
+BUILDS = (
+    # Tempo Ruhe and fixed damage.
+    (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet'),
+     ('Ruhe', 'Wieder_normal', 'Heilung2')),
+    (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet',
+      'Verführerisches_Angebot', 'Bitte_extra'),
+     ('Ruhe', 'Doppelter_Spott', 'Einen_Schritt_voraus')),
+    # Secrets and repeatable burst.
+    (('Zauberkunststück', 'Prestige', 'Zweite_Chance', 'Immer_vorbereitet',
+      'Verführerisches_Angebot', 'Meister_der_Magie'),
+     ('Sandsturm', 'Doppelter_Spott', 'Gutes_Auge')),
+    (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
+     ('Doppelter_Spott', 'Heilung2', 'Grüne_Karte')),
+    (('Sicherer_Schlag', 'Gelbe_Karte', 'Zweite_Chance', 'Über_dem_Horizont'), ()),
+    # Scaling and per-hit Rage.
+    (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
+      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
+    (('Langsam_aber_sicher', 'Messerstich', 'Immer_vorbereitet', 'Über_dem_Horizont'),
+     ('Doppelter_Spott', 'Heilung2', 'Wieder_normal')),
+    (('Hartes_Training', 'Letzter_Wille', 'Zweite_Chance', 'Messerstich',
+      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
+    (('Hartes_Training', 'Messerwürfe', 'Messerstich', 'Sicherer_Schlag',
+      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
+    # Snow can support ritual burst, defensive attrition, or off-turn Extras.
+    (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
+    (('Sicherer_Schlag', 'Schneesturm', 'Metallschild', 'Über_dem_Horizont'), ()),
+    (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
+    # Health manipulation and armor control.
+    (('Sicherer_Schlag', 'Gleichheit', 'Spiegelschild', 'Zweite_Chance',
+      'Immer_vorbereitet', 'Verführerisches_Angebot'),
+     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Gutes_Auge')),
+    (('Sicherer_Schlag', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
+     ('Ruhe', 'Wieder_normal', 'Doppelter_Spott')),
+)
+
+COUNTERS = ('Konter', 'Zwei Wünsche', 'Bitte extra!', 'Einen Schritt voraus')
+HEALING = (eng.Heilung.name, eng.geheimnis3.name, eng.geheimnis4.name)
+FIXED_DAMAGE = ('Sichere und geheime Mission', 'Sicherer Schlag')
+SETUP_PASSIVES = ('Verführerisches Angebot', 'Immer vorbereitet')
+MULTIHIT = {'Messerwürfe': 4, 'Letzter Wille': 5}
+PARTS = (eng.Zauberkunstück_Teil1, eng.Zauberkunstück_Teil2, eng.Zauberkunstück_Teil3)
+UNKNOWN_CARD = eng.Attacke(name='Unrevealed', text='', type=0, keywords=[eng.Passiv])
+DAMAGE = {
+    'Finale': 150, 'Verrat': 80, 'Schwertschlag': 100, 'Seelenschlag': 120,
+    'Geheime Mission': 90, 'Sichere und geheime Mission': 60, 'Sicherer Schlag': 90,
+    'Gelbe Karte': 100, 'Letzter Wille': 100, 'Messerstich': 20, 'Messerwürfe': 80,
+    'Feuerkobold': 50, 'Schild und Schwert': 50, 'Sandsturm': 50,
+    'Schuss und Schlag': 100, eng.geheimnis1.name: 100, eng.geheimnis2.name: 100,
+    'Gedankenkontrolle': 60,
+}
+SECRETS = (50, 37, 45, 37, 36, 36, 85, 32, 60, 110)
+CONSTANTS = {id(value): value for value in vars(eng).values()
+             if isinstance(value, (eng.Attacke, eng.Keyword))}
+CONSTANTS[id(UNKNOWN_CARD)] = UNKNOWN_CARD
+
+
+def keys(ability):
+    return set(ability.attacke.keywords) | set(ability.x_keywords)
+
+
+def remaining(owner, ability, *, second_chance=None):
+    limits = [key.value for key in keys(ability) if key.category == 0]
+    if not limits:
+        return None
+    if second_chance is None:
+        second_chance = any(card.attacke is eng.Zweite_Chance for card in owner.stats.attacken)
+    return max(0, min(limits) + second_chance - ability.n_used)
+
+
+def can_play(lobby, owner, ability, engine=eng):
+    if lobby.phase != 2 or lobby.priority != owner.spieler_id:
+        return False
+    targets = ability.attacke.targets
+    if targets[2] and not any((targets[0], targets[1], targets[3])) and not any(
+            entry.ausgeführt == 0 for entry in lobby.stack.attacken):
+        return False
+    own_turn = engine.is_my_turn(lobby, owner)
+    used = owner.stats.atk_eingesetzt
+    return engine.is_possible(keys(ability), lobby.turntime // 5 - ability.last_used // 5,
+                           ability.n_used, any(card.attacke is engine.Zweite_Chance for card in owner.stats.attacken),
+                           not lobby.reaktion and own_turn and lobby.turntime % 5 == 2, own_turn,
+                           not used[0], used != (True, True))
+
+
+def new_loadout(previous=None):
+    previous = previous or {}
+    exclude = tuple(previous.get('base', ())), tuple(previous.get('skirmishes', ()))
+    base, skirmishes = random.SystemRandom().choice([build for build in BUILDS if build != exclude])
+    return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True))
+
+
+def bid(player):
+    names = {card.attacke.name for card in player.stats.attacken}
+    if 'Gleichheit' in names:
+        # A first-turn Gleichheit can convert an opening bid into pressure.
+        return random.SystemRandom().choice((65, 80, 95))
+    if {'Gelbe Karte', 'Hartes Training'} & names:
+        return random.SystemRandom().choice((5, 10, 15, 25))
+    if any(name.startswith('Zauberkunst') for name in names) or 'Schneesturm' in names:
+        return random.SystemRandom().choice((0, 0, 5, 10))
+    return random.SystemRandom().choice((0, 5, 10, 15))
+
+
+def side(lobby, pid):
+    player = lobby.clients[pid].spieler
+    return [player, *player.monster]
+
+
+def character(lobby, pid, index):
+    return side(lobby, pid)[index]
+
+
+def spell_damage(ability, owner):
+    if ability.name == 'Schaden':
+        return int(ability.text.split()[0])
+    if ability.name == 'Langsam, aber sicher':
+        return 10 * (1 + owner.stats.n_attacken)
+    if ability.name == 'Meister der Magie':
+        return 30 * len(owner.stats.ausgelöst)
+    if ability.name == 'Finales Ritual':
+        return owner.stats.n_selbstschaden
+    if ability.name == 'Gedankenkontrolle' and ability.type == 0:
+        return 0
+    return DAMAGE.get(ability.name.removesuffix(' (WIP)'), 0)
+
+
+def ability_value(owner, ability):
+    card = ability.attacke
+    name = card.name
+    hit = spell_damage(card, owner)
+    if name in COUNTERS:
+        return 86 if name in ('Konter', 'Zwei Wünsche') else 47
+    if name in ('Metallschild', 'Grüne Wiese', 'Schneesturm', 'Zyklus des Lebens'):
+        return 75
+    if name == 'Lebenslehre':
+        return 65
+    if name == 'Prestige':
+        return min(180, 34 * len(owner.stats.ausgelöst))
+    if name.startswith('Zauberkunst'):
+        return 64
+    if name in HEALING or name in ('Spiegelschild', 'Lebender Schild', 'Waffen weg!'):
+        return 65
+    return max(hit, 35 if name in ('Gleichheit', 'Ruhe', 'Wieder normal', 'Lebender Baum', 'Wand') else 0)
+
+
+def live_passive(owner, card):
+    """Whether removing this card can still change any rule in the duel."""
+    if card.attacke is UNKNOWN_CARD or eng.Passiv not in keys(card) or card.attacke.name in SETUP_PASSIVES:
+        return False
+    if card.attacke is eng.Zweite_Chance:
+        return not any(other is not card and other.attacke is eng.Zweite_Chance
+                       for other in owner.stats.attacken) and any(
+            remaining(owner, other, second_chance=True) for other in owner.stats.attacken)
+    return True
+
+
+def stack_targets(lobby, pid, ability):
+    result = []
+    for index, entry in enumerate(lobby.stack.attacken):
+        if entry.ausgeführt or entry.owner.spieler_id == pid:
+            continue
+        if ability.name in COUNTERS and not eng.ist_konterbar(entry.attacke):
+            continue
+        if ability.name == 'Bitte extra!' and eng.Extra not in entry.attacke.keywords:
+            continue
+        if ability.name == 'Einen Schritt voraus' and not eng.is_konter_attacke(entry.attacke):
+            continue
+        threat = spell_damage(entry.attacke, entry.owner)
+        if entry.t_1 is not None and entry.t_1.spieler_id == pid:
+            threat += 20
+            if threat >= entry.t_1.stats.leben:
+                threat += 100
+        if entry.attacke.name in COUNTERS and entry.t_stk is not None:
+            prior = lobby.stack.attacken[entry.t_stk]
+            if not prior.ausgeführt and prior.owner.spieler_id == pid:
+                threat = max(threat, 25 + spell_damage(prior.attacke, prior.owner))
+        result.append((threat, index))
+    return [index for _, index in sorted(result)]
+
+
+def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced=None):
+    seen = lobby.clients[pid].spieler.atk_known
+    candidates = []
+    for target_pid in (pid, 1 - pid):
+        if friendly_pid is not None and target_pid != friendly_pid:
+            continue
+        for index, owner in enumerate(side(lobby, target_pid)):
+            if copy_owner is not None and owner is not copy_owner:
+                continue
+            for slot, card in enumerate(owner.stats.attacken):
+                if target_pid != pid and index == 0 and not any(card is known for known in seen):
+                    continue
+                if forced is not None and not any(card is match for match in forced):
+                    continue
+                card_keys = keys(card)
+                if copy_owner is not None and (card.attacke.name == name or any(k.category in (0, 1) for k in card_keys)):
+                    continue
+                if name in ('Schnell', 'Schneller', 'Geschwindigkeitstraining') and (
+                        target_pid != pid or eng.Passiv in card_keys or eng.nicht_Schnell in card_keys
+                        or eng.Schnell in card_keys):
+                    continue
+                if name == 'Schneller' and spell_damage(card.attacke, owner):
+                    continue
+                if name == 'Wieder normal' and not live_passive(owner, card):
+                    continue
+                if name == 'Wieder normal' and target_pid == pid and card.attacke not in (eng.Schneesturm, eng.Grüne_Wiese):
+                    continue
+                if name == 'Wachsames Auge' and (target_pid == pid or eng.Passiv in card_keys or remaining(owner, card) == 0):
+                    continue
+                if forced is not None and (eng.Passiv in card_keys or remaining(owner, card) == 0):
+                    continue
+                value = ability_value(owner, card)
+                if name == 'Wieder normal':
+                    if card.attacke is eng.Zweite_Chance:
+                        value += 25 * sum(bool(remaining(owner, other)) for other in owner.stats.attacken)
+                    if target_pid != pid:
+                        value += 30
+                if name == 'Schnell' and card.attacke is eng.Messerstich:
+                    value += 65
+                candidates.append((value, (target_pid, index), slot))
+    return sorted(candidates, reverse=True)
+
+
+def character_targets(lobby, pid, ability, second=False):
+    name = ability.name.removesuffix(' (WIP)')
+    if name in HEALING:
+        allies = side(lobby, pid)
+        return [(pid, i) for i in sorted(range(len(allies)), key=lambda i:
+                (allies[i].stats.maxLeben - allies[i].stats.leben) * (1 if i == 0 else .7), reverse=True)[:3]
+                if allies[i].stats.leben < allies[i].stats.maxLeben]
+    if name in ('Über dem Horizont', 'Lebender Schild', 'Opfer', 'Zellteilung', 'Lebenslehre', 'Lehren'):
+        allies = side(lobby, pid)
+        if name == 'Über dem Horizont':
+            return [(pid, 0)]
+        if name == 'Lebender Schild':
+            if any(unit.stats.spott for unit in allies[1:]):
+                return []
+            return [(pid, i) for i in sorted(range(1, len(allies)), key=lambda i: allies[i].stats.leben, reverse=True)[:3]]
+        return [(pid, i) for i in sorted(range(1, len(allies)), key=lambda i: allies[i].stats.leben, reverse=True)[:4]]
+    enemies = side(lobby, 1 - pid)
+    if name == 'Gutes Auge':
+        return [(1 - pid, i) for i, unit in enumerate(enemies) if unit.stats.geheimnisse]
+    if name == 'Doppelter Spott':
+        return [(1 - pid, 0)] if not enemies[0].stats.spott and (len(enemies) > 1 or second) else []
+    if name == 'Schuss und Schlag' and second:
+        return [None, (1 - pid, 0), *[(1 - pid, i) for i in range(1, min(len(enemies), 4))]]
+    taunts = [i for i, unit in enumerate(enemies) if unit.stats.spott]
+    if taunts and name not in ('Schuss und Schlag',):
+        return [(1 - pid, i) for i in taunts[:5]]
+    monsters = sorted(range(1, len(enemies)), key=lambda i:
+                      sum(ability_value(enemies[i], card) for card in enemies[i].stats.attacken)
+                      - .25 * enemies[i].stats.leben, reverse=True)
+    return [(1 - pid, i) for i in [0, *monsters[:4]]]
+
+
+@dataclass(frozen=True)
+class Move:
+    owner: int
+    slot: int
+    first: tuple | None
+    ability_slot: int | None
+    stack: int | None
+    second: tuple | None
+
+
+def moves(lobby):
+    yield None  # Passing is always a legal choice.
+    pid = lobby.priority
+    for index, owner in enumerate(side(lobby, pid)):
+        for slot, card in enumerate(owner.stats.attacken):
+            if not can_play(lobby, owner, card):
+                continue
+            ability = card.attacke
+            name = ability.name
+            if name == 'Schaden' and not (spell_damage(ability, owner) or owner.stats.wut or owner.stats.dmgmod):
+                continue
+            if name == 'Prestige' and not owner.stats.ausgelöst:
+                continue
+            if name == 'Gleichheit' and owner.stats.leben >= character(lobby, 1 - pid, 0).stats.leben:
+                continue
+            if name == 'Grüne Karte':
+                own_yellow = any(ab.attacke is eng.Gelbe_Karte and remaining(owner, ab)
+                                 for ab in owner.stats.attacken)
+                enemy = character(lobby, 1 - pid, 0)
+                seen = character(lobby, pid, 0).atk_known
+                enemy_yellow = any(any(ab is known for known in seen) and ab.attacke is eng.Gelbe_Karte
+                                   and remaining(enemy, ab)
+                                   for ab in enemy.stats.attacken)
+                if not ((lobby.n_gelbe_Karte == 2 and own_yellow)
+                        or (lobby.n_gelbe_Karte == 1 and enemy_yellow and not own_yellow)):
+                    continue
+            t1, ta, ts, t2 = ability.targets
+            if ta:
+                copy_owner = owner if name in ('Lebenslehre', 'Alles oder nichts') else None
+                friendly = pid if name in ('Schnell', 'Schneller') else None
+                first = [(target, ability_slot) for _, target, ability_slot in
+                         ability_targets(lobby, pid, name, friendly, copy_owner)[:4]]
+            elif t1:
+                first = [(target, None) for target in character_targets(lobby, pid, ability)]
+            else:
+                first = [(None, None)]
+            stack = stack_targets(lobby, pid, ability) if ts else [None]
+            if name == 'Schild und Schwert' and not stack:
+                if hasattr(eng, 'ability_target_owner'):
+                    stack = [None]
+                else:
+                    stack = [i for i, entry in enumerate(lobby.stack.attacken) if not entry.ausgeführt]
+            second = character_targets(lobby, pid, ability, second=True) if t2 else [None]
+            if name.startswith('Schuss und Schlag') and not hasattr(eng, 'ability_target_owner'):
+                continue
+            for target, target_slot in first:
+                for pending in stack[-4:]:
+                    for extra in second:
+                        if name.startswith('Schuss und Schlag') and extra is not None and target == extra:
+                            continue
+                        yield Move(index, slot, target, target_slot, pending, extra)
+
+
+async def apply(lobby, move):
+    if move is None:
+        await eng.passen(lobby)
+        return
+    pid = lobby.priority
+    owner = character(lobby, pid, move.owner)
+    card = owner.stats.attacken[move.slot]
+    first = character(lobby, *move.first) if move.first is not None else None
+    second = character(lobby, *move.second) if move.second is not None else None
+    target_card = first.stats.attacken[move.ability_slot] if move.ability_slot is not None else None
+    if target_card is not None:
+        known = lobby.clients[1 - first.spieler_id].spieler.atk_known
+        if not any(target_card is shown for shown in known):
+            known.append(target_card)
+    await eng.attacke_einsetzen(lobby, owner, card, first, target_card, move.stack, second)
+
+
+class TargetPolicy:
+    """Resolve targets that the engine asks for while an effect is resolving."""
+
+    def __init__(self, lobby, pid):
+        self.lobby = lobby
+        self.pid = pid
+        self.secret = None
+
+    def effect(self):
+        if self.secret is not None:
+            ability, self.secret = self.secret, None
+            return ability
+        for entry in reversed(self.lobby.stack.attacken):
+            if entry.ausgeführt == 1:
+                if entry.t_atk is not None and entry.attacke.name in ('Gedankenkontrolle', 'Alles oder nichts'):
+                    return entry.t_atk.attacke
+                return entry.attacke
+        return eng.Schwertschlag
+
+    async def message(self, message):
+        if message.startswith('Frage nach Zielen für ') and self.lobby.priority == self.pid:
+            self.secret = next((secret.attacke for secret in eng.all_geheimnisse
+                                if any(secret.attacke.targets) and
+                                message.startswith(f'Frage nach Zielen für {secret.attacke.name} (')), None)
+
+    async def win(self):
+        return True
+
+    async def getcharactertarget(self):
+        targets = character_targets(self.lobby, self.pid, self.effect())
+        return character(self.lobby, *(targets[0] if targets else (self.pid, 0)))
+
+    async def getatktarget(self, friendly_ability_pid=None, *, copy_owner=None, mind_control_targets=None):
+        name = self.effect().name
+        candidates = ability_targets(self.lobby, self.pid, name, friendly_ability_pid, copy_owner, mind_control_targets)
+        if candidates:
+            _, target, slot = candidates[0]
+            owner = character(self.lobby, *target)
+            return owner, owner.stats.attacken[slot]
+        if mind_control_targets:
+            for owner in side(self.lobby, 1 - self.pid):
+                for card in owner.stats.attacken:
+                    if any(card is allowed for allowed in mind_control_targets):
+                        return owner, card
+        owner = copy_owner or character(self.lobby, self.pid if friendly_ability_pid is None else friendly_ability_pid, 0)
+        return owner, owner.stats.attacken[0]
+
+    async def getstacktarget(self):
+        candidates = stack_targets(self.lobby, self.pid, self.effect())
+        return candidates[-1] if candidates else next((i for i in range(len(self.lobby.stack.attacken) - 1, -1, -1)
+                    if not self.lobby.stack.attacken[i].ausgeführt), 0)
+
+
+def clone(lobby):
+    # All ability and keyword definitions are immutable. Keeping their identities
+    # also preserves the engine's passive and cooldown rules across simulations.
+    memo = CONSTANTS.copy()
+    for client in lobby.clients:
+        memo[id(client.client)] = None
+    copied = copy.deepcopy(lobby, memo)
+    for pid, client in enumerate(copied.clients):
+        client.client = TargetPolicy(copied, pid)
+    return copied
+
+
+def belief(lobby, pid, rng, sample):
+    copied = clone(lobby)
+    own = copied.clients[pid].spieler
+    enemy = copied.clients[1 - pid].spieler
+    known = {id(card) for card in own.atk_known}
+    visible = [card for card in enemy.stats.attacken if id(card) in known]
+    fingerprints = {(card.attacke.name, card.attacke.type) for card in visible}
+    knows_parts = any(name.startswith('Zauberkunst') for name, _ in fingerprints)
+    if knows_parts:
+        fingerprints.add((eng.Zauberkunststück.name, eng.Zauberkunststück.type))
+    pools = [[getattr(eng, key) for key in (*base, *skirmishes)] for base, skirmishes in BUILDS]
+    pools.sort(key=lambda cards: sum(3 if (card.name, card.type) in fingerprints else
+                                    -2 if eng.Passiv in card.keywords else 0 for card in cards), reverse=True)
+    # One world uses the visible cards alone. The other models plausible pressure
+    # and answers from a loadout matching the cards the opponent has shown.
+    generic = (eng.Schwertschlag, eng.Verrat, eng.Konter, eng.Heilung, eng.Sandsturm, eng.Messerstich)
+    guesses = [replace(part, type=0) for part in PARTS if (part.name, 0) not in fingerprints] if knows_parts else []
+    pool = pools[0] if any((card.name, card.type) in fingerprints for card in pools[0]) else ()
+    if sample:
+        for card in (*pool, *generic):
+            if eng.Passiv in card.keywords or (card.name, card.type) in fingerprints:
+                continue
+            if card is eng.Zauberkunststück:
+                guesses.extend(replace(part, type=0) for part in PARTS)
+            else:
+                guesses.append(card)
+            fingerprints.add((card.name, card.type))
+
+    claims = iter(guesses)
+    # Keep every revealed card in its live slot. Move targets computed before
+    # projection must still identify the same object when a branch is simulated.
+    enemy.stats.attacken = [card if id(card) in known else eng.AttackeBesitz(next(claims, UNKNOWN_CARD))
+                            for card in enemy.stats.attacken]
+    for unit in side(copied, 1 - pid):
+        pool = eng.all_geheimnisse[:7] if knows_parts else eng.all_geheimnisse
+        unit.stats.geheimnisse = [replace(rng.choice(pool), acquired_at=secret.acquired_at)
+                                  for secret in unit.stats.geheimnisse]
+        if unit is enemy:
+            for card in enemy.stats.attacken:
+                if card.attacke.name.startswith('Zauberkunst'):
+                    card.attacke = replace(card.attacke, extra_info=rng.randrange(7))
+    return copied
+
+
+def secret_value(secret):
+    return next((value for template, value in zip(eng.all_geheimnisse, SECRETS)
+                 if template.attacke.name == secret.attacke.name), 0)
+
+
+def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0):
+    ability = card.attacke
+    name = ability.name.removesuffix(' (WIP)')
+    keywords = keys(card)
+    if name in FIXED_DAMAGE:
+        return DAMAGE[name]
+    if eng.kein_Schaden in keywords:
+        return 0
+    base = spell_damage(ability, owner)
+    if name == 'Gelbe Karte' and lobby.n_gelbe_Karte == 1:
+        base = 250
+    if not base and name != 'Schaden':
+        return 0
+    hits = MULTIHIT.get(name, 1)
+    armor = 15 * sum(ab.attacke is eng.Metallschild for ab in target.stats.attacken)
+    modifier = (owner.stats.wut + lobby.atkmod - target.stats.reduction - armor
+                - (20 * meadow if off_turn else 0))
+    return max(0, base + hits * modifier)
+
+
+def attack_pressure(lobby, unit, enemy, meadow):
+    repeatable = fast = extras = next_slot = 0
+    for card in unit.stats.attacken:
+        keywords = keys(card)
+        left = remaining(unit, card)
+        if eng.Passiv in keywords or left == 0:
+            continue
+        damage = expected_damage(lobby, unit, card, enemy)
+        if eng.Extra in keywords:
+            if left is None:
+                extras += damage
+            continue
+        next_slot = max(next_slot, damage, .65 * ability_value(unit, card))
+        if left is None:
+            cooldown = max((key.value for key in keywords if key.category == 1), default=1)
+            repeatable = max(repeatable, damage / cooldown)
+            if eng.Schnell in keywords and eng.nicht_Schnell not in keywords:
+                fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow))
+    return repeatable, fast, extras, next_slot
+
+
+def position(lobby, pid, snow, meadow):
+    mage, *monsters = side(lobby, pid)
+    enemy = character(lobby, 1 - pid, 0)
+    stats = mage.stats
+    cards = stats.attacken
+    score = stats.leben - max(0, 130 - stats.leben) * .32 + .07 * stats.maxLeben
+    score += 62 * stats.spiegelschilder + 56 * stats.letzte_chancen + 2.45 * stats.wut + .75 * stats.dmgmod
+    score += min(220, sum(secret_value(secret) for secret in stats.geheimnisse) * .72)
+    for card in cards:
+        name = card.attacke.name
+        left = remaining(mage, card)
+        if left is not None:
+            score += min(3, left) * min(34, 8 + .17 * ability_value(mage, card))
+        if name == 'Langsam, aber sicher':
+            score += 7 * min(17, stats.n_attacken)
+        elif name == 'Finales Ritual':
+            score += .32 * min(210, stats.n_selbstschaden)
+        elif name == 'Meister der Magie':
+            score += 13 * min(12, len(stats.ausgelöst))
+        elif name == 'Gelbe Karte' and left and lobby.n_gelbe_Karte == 1:
+            score += 55
+        elif name == 'Zyklus des Lebens' and mage.gy:
+            score += 15 + 8 * min(4, len(mage.gy))
+    repeatable, fast, extras, next_slot = attack_pressure(lobby, mage, enemy, meadow)
+    score += .60 * repeatable + .21 * fast + .33 * extras
+    if stats.atk_eingesetzt[1]:
+        # A normal ability used in reaction can spend the upcoming own-turn slot.
+        score -= min(110, .75 * next_slot)
+    extra_count = sum(eng.Extra in keys(card) and remaining(mage, card) != 0 for card in cards)
+    score -= min(65, snow * (3 + 5 * extra_count))
+    if stats.spott and monsters:
+        score -= 11
+    monster_value = 0
+    for monster in monsters:
+        st = monster.stats
+        repeatable, fast, extras, next_slot = attack_pressure(lobby, monster, enemy, meadow)
+        monster_value += 6 + .16 * min(180, st.leben) + .85 * repeatable + .25 * fast + .4 * extras
+        monster_value += max(0, next_slot - repeatable) * .32
+        if st.atk_eingesetzt[1]:
+            monster_value -= .55 * next_slot
+        monster_value += .57 * min(160, st.leben) if st.spott and not stats.spott else 0
+        monster_value += .54 * sum(secret_value(secret) for secret in st.geheimnisse)
+        monster_value += 2 * st.wut + .5 * st.dmgmod
+    score += monster_value if monster_value <= 240 else 240 + .55 * (monster_value - 240)
+    for event in lobby.events:
+        entry = event.event
+        if entry.owner.spieler_id == pid and entry.attacke.name == 'Event - Zellteilung' and entry.t_1 is not None:
+            score += 40
+        elif entry.owner.spieler_id == pid and entry.t_1 is not None and entry.t_1.spieler_id != pid:
+            score += .52 * spell_damage(entry.attacke, entry.owner)
+    return score
+
+
+def evaluate(lobby, pid):
+    if lobby.phase == 3:
+        if lobby.winner == 'Tie':
+            return 0
+        return (10000 - lobby.turntime) * (1 if lobby.winner == lobby.clients[pid].spieler.name else -1)
+    cards = [card.attacke for player in (0, 1) for unit in side(lobby, player) for card in unit.stats.attacken]
+    snow = sum(card is eng.Schneesturm for card in cards)
+    meadow = sum(card is eng.Grüne_Wiese for card in cards)
+    return position(lobby, pid, snow, meadow) - position(lobby, 1 - pid, snow, meadow)
+
+
+class SearchExpired(Exception):
+    pass
+
+
+def shortlist(ranked, size):
+    selected = []
+    counts = {}
+    for row in ranked:
+        move = row.move
+        if move is None:
+            continue
+        ability = move.owner, move.slot
+        if counts.get(ability, 0) < 2:
+            selected.append(row)
+            counts[ability] = counts.get(ability, 0) + 1
+        if len(selected) == size:
+            break
+    return selected + [row for row in ranked if row.move is None]
+
+
+def reaction_score(immediate, confirmed):
+    if abs(confirmed) >= 9000:
+        return confirmed
+    # A speculative lethal line can look good when the opponent passes. Once a
+    # reply stops it, score the resulting board rather than the speculative kill.
+    if abs(immediate) >= 9000:
+        return confirmed
+    return .18 * immediate + .82 * confirmed
+
+
+@dataclass
+class Outcome:
+    score: float
+    move: Move | None
+    open_stack: object
+    settled: object
+
+
+class Search:
+    def __init__(self, pid, seed, seconds):
+        self.pid = pid
+        self.seed = seed
+        self.deadline = time.perf_counter() + seconds
+
+    def check_time(self):
+        if time.perf_counter() >= self.deadline:
+            raise SearchExpired
+
+    def seed_branch(self, lobby):
+        random.seed(self.seed + lobby.turntime * 257 + len(lobby.stack.attacken))
+
+    async def outcomes(self, lobby, candidates):
+        maximize = lobby.priority == self.pid
+        ranked = []
+        for move in candidates:
+            self.check_time()
+            child = clone(lobby)
+            self.seed_branch(lobby)
+            try:
+                await apply(child, move)
+                if child.phase == 2 and child.reaktion:
+                    settled = clone(child)
+                    await eng.passen(settled)
+                else:
+                    settled = child
+            except (ValueError, AttributeError, IndexError, TypeError, RecursionError, ZeroDivisionError):
+                # Implied actions in a projected hand may hit a ruleset's quirks.
+                continue
+            score = evaluate(settled, self.pid)
+            if move is not None and abs(score) < 9000:
+                # Keep the option to pass when the positions are otherwise equal.
+                score += -1 if maximize else 1
+            ranked.append(Outcome(score, move, child, settled))
+        return sorted(ranked, key=lambda row: row.score, reverse=maximize)
+
+    async def stack_reply(self, entry, depth):
+        lobby = entry.open_stack
+        if not depth or lobby.phase != 2 or not lobby.reaktion:
+            return entry.score, entry.settled
+        legal = list(islice(moves(lobby), 28))
+        if len(legal) == 1:
+            return entry.score, entry.settled
+        responses = await self.outcomes(lobby, legal)
+        if not responses:
+            return entry.score, entry.settled
+        if depth == 1:
+            best = responses[0]
+            return best.score, best.settled
+        choices = [await self.stack_reply(reply, depth - 1) for reply in shortlist(responses, 3)]
+        choose = max if lobby.priority == self.pid else min
+        return choose(choices, key=lambda row: row[0])
+
+    async def forecast(self, lobby, horizon):
+        # Compare candidates at the same future turn boundary. A pass often skips
+        # several windows, so counting button clicks gives it a different horizon.
+        board = clone(lobby)
+        for _ in range(20):
+            self.check_time()
+            if board.phase != 2 or board.turntime >= horizon:
+                break
+            legal = list(islice(moves(board), 24))
+            if len(legal) == 1:
+                self.seed_branch(board)
+                try:
+                    await eng.passen(board)
+                except (ValueError, AttributeError, IndexError, TypeError, RecursionError, ZeroDivisionError):
+                    break
+                continue
+            options = await self.outcomes(board, legal)
+            if not options:
+                break
+            # Verify the best-looking play and pass before advancing the board.
+            # This catches a bluff lethal or a counter that could be countered.
+            choice = max if board.priority == self.pid else min
+            _, board = choice([await self.stack_reply(outcome, 1)
+                               for outcome in shortlist(options, 2)], key=lambda row: row[0])
+            board = clone(board)
+        return evaluate(board, self.pid)
+
+
+async def choose_move(lobby, seconds=.50):
+    """Explore visible replies and likely hidden cards without advancing the live RNG."""
+    pid = lobby.priority
+    candidates = list(islice(moves(lobby), 56))
+    if len(candidates) == 1:
+        return None
+    actual_random = random.getstate()
+    seed = lobby.turntime * 521 + sum(len(unit.stats.attacken) for unit in side(lobby, pid))
+    rng = random.Random(seed)
+    search = Search(pid, seed, seconds)
+    best = None
+    try:
+        first = belief(lobby, pid, rng, 0)
+        ranked = []
+        for start in range(0, len(candidates), 5):
+            ranked.extend(await search.outcomes(first, candidates[start:start + 5]))
+            if ranked:
+                best = max(ranked, key=lambda row: row.score).move
+        if not ranked:
+            return None
+        ranked.sort(key=lambda row: row.score, reverse=True)
+        finalists = shortlist(ranked, 6)
+        visible = {}
+        for outcome in finalists:
+            score, settled = await search.stack_reply(outcome, 2)
+            visible[outcome.move] = reaction_score(outcome.score, score), settled
+        best = max(visible, key=lambda move: visible[move][0])
+
+        projected = belief(lobby, pid, rng, 1)
+        alternatives = await search.outcomes(projected, list(visible))
+        replies = {}
+        for outcome in alternatives:
+            score, settled = await search.stack_reply(outcome, 2)
+            replies[outcome.move] = reaction_score(outcome.score, score), settled
+        weight = .62
+        combined = {move: weight * visible[move][0] + (1 - weight) * replies[move][0]
+                    for move in replies}
+        if not combined:
+            return best
+        best = max(combined, key=combined.get)
+
+        # Spend the remaining budget looking past the stack. Compare three
+        # plans at equal game time and keep the last completed comparison.
+        contenders = sorted(combined, key=combined.get, reverse=True)[:3]
+        if None in combined and None not in contenders:
+            contenders.append(None)
+        horizon = (lobby.turntime // 5 + 2) * 5 + 3
+        forward = {}
+        for move in contenders:
+            if abs(combined[move]) >= 9000:
+                forward[move] = combined[move]
+                continue
+            main_line = await search.forecast(visible[move][1], horizon)
+            other_line = await search.forecast(replies[move][1], horizon)
+            future = weight * main_line + (1 - weight) * other_line
+            forward[move] = .45 * combined[move] + .55 * future
+        best = max(forward, key=forward.get)
+    except SearchExpired:
+        pass
+    finally:
+        random.setstate(actual_random)
+    return best
