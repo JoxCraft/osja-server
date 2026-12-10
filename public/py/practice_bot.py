@@ -10,38 +10,26 @@ import engine as eng
 
 
 BUILDS = (
-    # Tempo Ruhe and fixed damage.
-    (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet'),
-     ('Ruhe', 'Wieder_normal', 'Heilung2')),
+    # Tempo Ruhe: reduce modifiable damage and keep a fixed finisher. Taunt
+    # bypass and counter-countering protect the plan against boards and control.
     (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet',
       'Verführerisches_Angebot', 'Bitte_extra'),
      ('Ruhe', 'Doppelter_Spott', 'Einen_Schritt_voraus')),
-    # Secrets and repeatable burst.
+    # Spam: build up a repeatable finisher while preserving it with counters.
+    (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
+      'Immer_vorbereitet', 'Verführerisches_Angebot'),
+     ('Einen_Schritt_voraus', 'Doppelter_Spott', 'Wachsames_Auge2')),
+    # Gelbe Karte: set up the second hit and retain reliable repeat damage.
+    (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
+     ('Doppelter_Spott', 'Einen_Schritt_voraus', 'Grüne_Karte')),
+    # Secret engine: turn repeated triggers into damage and reuse them with Prestige.
     (('Zauberkunststück', 'Prestige', 'Zweite_Chance', 'Immer_vorbereitet',
       'Verführerisches_Angebot', 'Meister_der_Magie'),
      ('Sandsturm', 'Doppelter_Spott', 'Gutes_Auge')),
-    (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
-     ('Doppelter_Spott', 'Heilung2', 'Grüne_Karte')),
-    (('Sicherer_Schlag', 'Gelbe_Karte', 'Zweite_Chance', 'Über_dem_Horizont'), ()),
-    # Scaling and per-hit Rage.
-    (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
-      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
-    (('Langsam_aber_sicher', 'Messerstich', 'Immer_vorbereitet', 'Über_dem_Horizont'),
-     ('Doppelter_Spott', 'Heilung2', 'Wieder_normal')),
-    (('Hartes_Training', 'Letzter_Wille', 'Zweite_Chance', 'Messerstich',
-      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
-    (('Hartes_Training', 'Messerwürfe', 'Messerstich', 'Sicherer_Schlag',
-      'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
-    # Snow can support ritual burst, defensive attrition, or off-turn Extras.
+    # Schneeritual: force trades in our own turn to power Finales Ritual.
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
-    (('Sicherer_Schlag', 'Schneesturm', 'Metallschild', 'Über_dem_Horizont'), ()),
+    # Schneesturm aggro: make Messerstich Fast for off-turn snow damage.
     (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
-    # Health manipulation and armor control.
-    (('Sicherer_Schlag', 'Gleichheit', 'Spiegelschild', 'Zweite_Chance',
-      'Immer_vorbereitet', 'Verführerisches_Angebot'),
-     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Gutes_Auge')),
-    (('Sicherer_Schlag', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
-     ('Ruhe', 'Wieder_normal', 'Doppelter_Spott')),
 )
 
 COUNTERS = ('Konter', 'Zwei Wünsche', 'Bitte extra!', 'Einen Schritt voraus')
@@ -94,18 +82,22 @@ def can_play(lobby, owner, ability, engine=eng):
 
 
 def new_loadout(previous=None):
-    previous = previous or {}
-    exclude = tuple(previous.get('base', ())), tuple(previous.get('skirmishes', ()))
-    base, skirmishes = random.SystemRandom().choice([build for build in BUILDS if build != exclude])
+    completed = hasattr(eng, 'ability_target_owner')
+    # Original can leave a Fast Extra playable indefinitely in the off-turn
+    # overlap. Keep the Schnell/Messerstich package in Completed practice.
+    roster = BUILDS if completed else tuple(build for build in BUILDS if 'Schnell_Atk' not in build[0])
+    if previous:
+        exclude = tuple(previous.get('base', ())), tuple(previous.get('skirmishes', ()))
+        base, skirmishes = random.SystemRandom().choice([build for build in roster if build != exclude])
+    else:
+        opener = 'Schnell_Atk' if completed else 'Finales_Ritual'
+        base, skirmishes = next(build for build in roster if opener in build[0])
     return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True))
 
 
 def bid(player):
     names = {card.attacke.name for card in player.stats.attacken}
-    if 'Gleichheit' in names:
-        # A first-turn Gleichheit can convert an opening bid into pressure.
-        return random.SystemRandom().choice((65, 80, 95))
-    if {'Gelbe Karte', 'Hartes Training'} & names:
+    if 'Gelbe Karte' in names:
         return random.SystemRandom().choice((5, 10, 15, 25))
     if any(name.startswith('Zauberkunst') for name in names) or 'Schneesturm' in names:
         return random.SystemRandom().choice((0, 0, 5, 10))
@@ -274,12 +266,60 @@ class Move:
     second: tuple | None
 
 
+def waits_for_later_window(lobby, owner, card):
+    ability = card.attacke
+    name = ability.name
+    mage = character(lobby, owner.spieler_id, 0)
+    enemy = character(lobby, 1 - owner.spieler_id, 0)
+    own_turn = eng.is_my_turn(lobby, owner)
+    if not lobby.reaktion and lobby.turntime % 5 < 2 and mage.stop_end:
+        # Both sides still have main/end windows ahead. Keep the same slot and
+        # learn what the other player does first. Schnell's grant is the exception:
+        # it must already be on the schedule before the desired end phase begins.
+        if ability is eng.Schnell_Atk:
+            return False
+        return expected_damage(lobby, owner, card, enemy, off_turn=not own_turn) < enemy.stats.leben
+    if ability is eng.Über_dem_Horizont and not own_turn and owner.stats.atk_eingesetzt[0]:
+        if not lobby.reaktion:
+            return mage.stats.leben > 100
+        # Don't spend the upcoming main slot on health that can safely wait.
+        # Check the whole pending stack, including a possible second Gelbe Karte.
+        threat = sum(expected_damage(lobby, pending.owner, eng.AttackeBesitz(pending.attacke), mage)
+                     + max(0, pending.mod) for pending in lobby.stack.attacken
+                     if pending.ausgeführt == 0 and pending.owner.spieler_id != mage.spieler_id
+                     and not pending.nodmg and (pending.t_1 is mage or pending.attacke is eng.Sandsturm))
+        return mage.stats.leben > max(45, threat + 25)
+    return False
+
+
+def meaningful_equalization(lobby, owner):
+    allies = side(lobby, owner.spieler_id)
+    mage = allies[0]
+    enemy, *monsters = side(lobby, 1 - owner.spieler_id)
+    swing = enemy.stats.leben - mage.stats.leben
+    if swing <= 0:
+        return False
+    if swing >= 60 or enemy.stats.maxLeben - mage.stats.maxLeben >= 100:
+        return True
+    blocked = not enemy.stats.spott and any(monster.stats.spott for monster in monsters)
+    # A small reduction is worth its slot only if it opens a finishing line.
+    # A target that was already in range of the same attack gains nothing here.
+    for ally in allies:
+        for card in ally.stats.attacken:
+            if remaining(ally, card) == 0 or (blocked and card.attacke is not eng.Sandsturm):
+                continue
+            hit = expected_damage(lobby, ally, card, enemy)
+            if mage.stats.leben <= hit < enemy.stats.leben:
+                return True
+    return False
+
+
 def moves(lobby):
     yield None  # Passing is always a legal choice.
     pid = lobby.priority
     for index, owner in enumerate(side(lobby, pid)):
         for slot, card in enumerate(owner.stats.attacken):
-            if not can_play(lobby, owner, card):
+            if not can_play(lobby, owner, card) or waits_for_later_window(lobby, owner, card):
                 continue
             ability = card.attacke
             name = ability.name
@@ -287,7 +327,7 @@ def moves(lobby):
                 continue
             if name == 'Prestige' and not owner.stats.ausgelöst:
                 continue
-            if name == 'Gleichheit' and owner.stats.leben >= character(lobby, 1 - pid, 0).stats.leben:
+            if name == 'Gleichheit' and not meaningful_equalization(lobby, owner):
                 continue
             if name == 'Grüne Karte':
                 own_yellow = any(ab.attacke is eng.Gelbe_Karte and remaining(owner, ab)
@@ -420,22 +460,29 @@ def belief(lobby, pid, rng, sample):
     if knows_parts:
         fingerprints.add((eng.Zauberkunststück.name, eng.Zauberkunststück.type))
     pools = [[getattr(eng, key) for key in (*base, *skirmishes)] for base, skirmishes in BUILDS]
-    pools.sort(key=lambda cards: sum(3 if (card.name, card.type) in fingerprints else
-                                    -2 if eng.Passiv in card.keywords else 0 for card in cards), reverse=True)
-    # One world uses the visible cards alone. The other models plausible pressure
-    # and answers from a loadout matching the cards the opponent has shown.
-    generic = (eng.Schwertschlag, eng.Verrat, eng.Konter, eng.Heilung, eng.Sandsturm, eng.Messerstich)
+    def match_score(cards):
+        return sum((2 if eng.Passiv in card.keywords else 5) if (card.name, card.type) in fingerprints
+                   else -4 if eng.Passiv in card.keywords else 0 for card in cards)
+
+    pools.sort(key=match_score, reverse=True)
+    # An unrevealed hand can still attack or counter. Use two ordinary opposing
+    # plans, favoring a matching archetype once its active cards appear.
+    pressure = (eng.Schwertschlag, eng.Verrat, eng.Messerstich, eng.Heilung, eng.Konter)
+    control = (eng.Verrat, eng.Konter, eng.Sicherer_Schlag, eng.Über_dem_Horizont, eng.Sandsturm)
     guesses = [replace(part, type=0) for part in PARTS if (part.name, 0) not in fingerprints] if knows_parts else []
-    pool = pools[0] if any((card.name, card.type) in fingerprints for card in pools[0]) else ()
-    if sample:
-        for card in (*pool, *generic):
-            if eng.Passiv in card.keywords or (card.name, card.type) in fingerprints:
-                continue
-            if card is eng.Zauberkunststück:
-                guesses.extend(replace(part, type=0) for part in PARTS)
-            else:
-                guesses.append(card)
-            fingerprints.add((card.name, card.type))
+    pool = pools[0] if match_score(pools[0]) >= 5 else ()
+    if sample and match_score(pools[1]) >= max(5, match_score(pools[0]) - 3):
+        pool = pools[1]
+    skirmishes = any(card.attacke is eng.Immer_vorbereitet for card in own.atk_known)
+    for card in (*pool, *(control if sample else pressure)):
+        if (eng.Passiv in card.keywords or (card.name, card.type) in fingerprints
+                or (card.type == 1 and not skirmishes)):
+            continue
+        if card is eng.Zauberkunststück:
+            guesses.extend(replace(part, type=0) for part in PARTS)
+        else:
+            guesses.append(card)
+        fingerprints.add((card.name, card.type))
 
     claims = iter(guesses)
     # Keep every revealed card in its live slot. Move targets computed before
@@ -512,6 +559,10 @@ def position(lobby, pid, snow, meadow):
         left = remaining(mage, card)
         if left is not None:
             score += min(3, left) * min(34, 8 + .17 * ability_value(mage, card))
+            if card.attacke is eng.Über_dem_Horizont:
+                # This HP remains available at full health. Only discount the
+                # reserve when we might die before getting another usable slot.
+                score += min(2, left) * min(95, .65 * stats.leben)
         if name == 'Langsam, aber sicher':
             score += 7 * min(17, stats.n_attacken)
         elif name == 'Finales Ritual':
@@ -524,7 +575,8 @@ def position(lobby, pid, snow, meadow):
             score += 15 + 8 * min(4, len(mage.gy))
     repeatable, fast, extras, next_slot = attack_pressure(lobby, mage, enemy, meadow)
     score += .60 * repeatable + .21 * fast + .33 * extras
-    if stats.atk_eingesetzt[1]:
+    if stats.atk_eingesetzt[1] or (stats.atk_eingesetzt[0] and lobby.turntime % 5 < 2
+                                   and eng.is_my_turn(lobby, mage)):
         # A normal ability used in reaction can spend the upcoming own-turn slot.
         score -= min(110, .75 * next_slot)
     extra_count = sum(eng.Extra in keys(card) and remaining(mage, card) != 0 for card in cards)

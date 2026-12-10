@@ -59,7 +59,7 @@ This requires a ChatGPT desktop account with [Site tools](https://help.openai.co
 
 ## Practice against the bot
 
-Select **Play vs. bot** and choose your own loadout and opening bid. The opponent rotates among 14 loadouts, including Tempo Ruhe, Gelbe Karte, Secrets, Rage and Schneesturm. It searches the stack for replies and looks ahead to a common turn boundary using the rules engine. Its estimates for unrevealed abilities and secrets use public information. Practice runs in your browser and does not require an online room or ChatGPT.
+Select **Play vs. bot** and choose your own loadout and opening bid. In Completed practice, the opponent opens with Schneesturm aggro. Rematches vary among six loadouts, including Tempo Ruhe, Gelbe Karte, Secrets and Spam. It searches the stack for replies, plans around attack slots, and uses public information to estimate unrevealed abilities and secrets. Practice runs in your browser and does not require an online room or ChatGPT.
 
 ## Original and Completed rules
 
