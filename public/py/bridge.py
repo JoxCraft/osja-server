@@ -37,11 +37,15 @@ EVENT_COPY = {
     'Event - entferne Schnell': ('Fast expired', 'Fast from Schnell has expired.'),
     'Event - Effekt von "Schneller" abgelaufen': ('Schneller expired', 'Fast and No damage from Schneller have expired.'),
     'Event - entferne Wut': ('Rage expired', 'Remove 10 temporary Rage.'),
-    'Event - Zyklus des Lebens': ('Zyklus des Lebens · Revival', 'Revive a monster from the graveyard.'),
+    'Event - Zyklus des Lebens': ('Zyklus des Lebens · Revival', 'Revive a random monster from your graveyard without Taunt.'),
     'Event - Zellteilung': ('Zellteilung · Copies summoned', 'Summon two copies of the sacrificed monster.'),
 }
 
+ZDL_TEXT = "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof ohne Spott wieder. Das sterbende Monster kommt nicht in den Friedhof."
+
 def effect_copy(attack):
+    if attack.name == 'Zyklus des Lebens':
+        return attack.name, ZDL_TEXT
     for number, secret in enumerate(eng.all_geheimnisse, 1):
         if attack.name == secret.attacke.name:
             return f'Secret {number}', SECRET_SUMMARIES[number - 1]
@@ -212,7 +216,7 @@ def ability(owner,ab,own=False):
     keys=list(dict.fromkeys(k.name for k in [*ab.attacke.keywords,*ab.x_keywords]))
     limits=[k.value for k in keywords if k.category==0]
     bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
-    result = dict(ab_id=id(ab),name=ab.attacke.name,text=ab.attacke.text,keywords=keys,type=ab.attacke.type,
+    result = dict(ab_id=id(ab),name=ab.attacke.name,text=ZDL_TEXT if ab.attacke.name == 'Zyklus des Lebens' else ab.attacke.text,keywords=keys,type=ab.attacke.type,
                 targets=ab.attacke.targets,used=ab.n_used,limit=min(limits)+bonus if limits else None,
                 cooldown=cooldown_cycles(owner,ab),watch_lock=watch_lock_turns(owner,ab,keywords),
                 available=available(owner,ab))
@@ -223,6 +227,42 @@ def ability(owner,ab,own=False):
     else:
         result['extra_info'] = ab.attacke.extra_info
     return result
+
+def creature_kind(attack, hp, spott):
+    # Keep the same artwork mapping as scene.js, but use summon-time stats.
+    if attack >= 50:
+        return 'wolf'
+    if hp % 50 == 10:
+        return 'rabbit'
+    if spott and hp == 50:
+        return 'wall'
+    if hp >= 150:
+        return 'tree'
+    return 'imp'
+
+def monster_visual_kind(monster):
+    if not getattr(monster, 'visual_kind', None):
+        # Legacy checkpoints may not have artwork metadata yet.
+        basic = next((ab for ab in monster.stats.attacken if ab.attacke.name == 'Schaden'), None)
+        try:
+            damage = int(basic.attacke.text.split()[0]) if basic else 0
+        except (ValueError, IndexError):
+            damage = 0
+        monster.visual_kind = creature_kind(damage, monster.stats.maxLeben, monster.stats.spott)
+    return monster.visual_kind
+
+def install_monster_artwork(module):
+    # Presentation-only wrapper: do not modify the submitted engine or its rules.
+    original = module.monster
+    if getattr(original, '_preserves_artwork', False):
+        return
+    def summon(lobby, owner, angriff, leben, spott=0):
+        result = original(lobby, owner, angriff, leben, spott)
+        monster = lobby.clients[owner.spieler_id].spieler.monster[-1]
+        monster.visual_kind = creature_kind(angriff, leben, spott)
+        return result
+    summon._preserves_artwork = True
+    module.monster = summon
 
 def monster_name(monster):
     # Keep display names through deaths, revival, and host reconnects.
@@ -244,6 +284,7 @@ def member(char,pid,index=None,viewer=0):
                for s in st.geheimnisse for name, description in [effect_copy(s.attacke)]] if own else []
     return dict(pid=pid,kind='monster' if char.is_monster else 'player',index=index,
         visual_id=id(char) if char.is_monster else None,
+        visual_kind=monster_visual_kind(char) if char.is_monster else None,
         name=monster_name(char) if char.is_monster else char.name,hp=st.leben,max=st.maxLeben,
         spott=bool(st.spott),rage=st.wut,boost=st.dmgmod,reduction=st.reduction,
         shields=st.spiegelschilder,last_chances=st.letzte_chancen,
@@ -286,6 +327,7 @@ def snapshot(viewer=0):
 
 async def start(names, selected_mode='completed', is_practice=False):
     global game,picks,payments,messages,mode,practice,rematches
+    install_monster_artwork(eng)
     picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
     game=eng.Lobby('osja',clients=[eng.Client(Client(i),eng.Spieler(i,str(name))) for i,name in enumerate(names)])
     for cl in game.clients:
@@ -427,6 +469,11 @@ def restore(saved):
     state=decode(saved['root'])
     game=state['game'];picks=state['picks'];payments=state['payments'];messages=state['messages'];mode=state['mode'];practice=state['practice'];rematches=state['rematches']
     random.setstate(state['random'])
+    install_monster_artwork(eng)
+    if game is not None:
+        for cl in game.clients:
+            for monster in [*cl.spieler.monster, *cl.spieler.gy]:
+                monster_visual_kind(monster)
     return True
 
 async def call(method,args):

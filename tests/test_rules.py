@@ -614,6 +614,35 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('target_secret', bridge.snapshot(0))
                 self.assertIsNone(bridge.game.clients[0].client.pending_secret_target)
 
+    async def test_cycle_revival_preserves_wall_art_in_both_modes(self):
+        for module, mode in ((eng, 'original'), (ext, 'completed')):
+            with self.subTest(mode=mode), patch.object(bridge, 'eng', module):
+                await bridge.start(['Alpha', 'Beta'], mode)
+                await self.make_ready()
+                mage = bridge.game.clients[0].spieler
+                mage.stats.attacken.append(module.AttackeBesitz(module.Zyklus_des_Lebens))
+                for _ in range(2):
+                    module.monster(bridge.game, mage, 0, 50, True)
+                for wall in list(mage.monster):
+                    await module.zerstöre_monster(bridge.game, wall)
+                self.assertEqual(len(mage.gy), 2)
+                self.assertFalse(mage.monster)
+                # Reconnect while both walls are buried.
+                bridge.restore(json.loads(json.dumps(bridge.checkpoint())))
+                mage = bridge.game.clients[0].spieler
+                module.monster(bridge.game, mage, 50, 50)
+                await module.zerstöre_monster(bridge.game, mage.monster[0])
+                self.assertEqual(len(mage.gy), 1)
+                self.assertEqual(len(mage.monster), 1)
+                for viewer in (0, 1):
+                    revived = bridge.snapshot(viewer)['players'][0]['monsters'][0]
+                    self.assertEqual(revived['visual_kind'], 'wall')
+                    self.assertFalse(revived['spott'])
+                    self.assertEqual(revived['hp'], 50)
+                # A second reconnect must not reclassify the revived wall.
+                bridge.restore(json.loads(json.dumps(bridge.checkpoint())))
+                self.assertEqual(bridge.snapshot(0)['players'][0]['monsters'][0]['visual_kind'], 'wall')
+
     async def test_stack_monster_names_survive_death_checkpoint_and_revival(self):
         await self.make_ready()
         owner, opponent = [c.spieler for c in bridge.game.clients]
