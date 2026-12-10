@@ -43,9 +43,15 @@ EVENT_COPY = {
 
 ZDL_TEXT = "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof wieder. Das wiederbelebte Monster verliert Spott; das sterbende Monster kommt nicht in den Friedhof."
 
+ABILITY_TEXT_OVERRIDES = {
+    'Zyklus des Lebens': ZDL_TEXT,
+    'Schnell': "Verleihe einer Attacke eines befreundeten Charakters zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell.",
+    'Schneller': "Verleihe einer Attacke eines befreundeten Charakters bis zum Ende dieses Zuges Schnell und Kein Schaden.",
+}
+
 def effect_copy(attack):
-    if attack.name == 'Zyklus des Lebens':
-        return attack.name, ZDL_TEXT
+    if attack.name in ABILITY_TEXT_OVERRIDES:
+        return attack.name, ABILITY_TEXT_OVERRIDES[attack.name]
     for number, secret in enumerate(eng.all_geheimnisse, 1):
         if attack.name == secret.attacke.name:
             return f'Secret {number}', SECRET_SUMMARIES[number - 1]
@@ -216,7 +222,7 @@ def ability(owner,ab,own=False):
     keys=list(dict.fromkeys(k.name for k in [*ab.attacke.keywords,*ab.x_keywords]))
     limits=[k.value for k in keywords if k.category==0]
     bonus=1 if any(a.attacke is eng.Zweite_Chance for a in owner.stats.attacken) else 0
-    result = dict(ab_id=id(ab),name=ab.attacke.name,text=ZDL_TEXT if ab.attacke.name == 'Zyklus des Lebens' else ab.attacke.text,keywords=keys,type=ab.attacke.type,
+    result = dict(ab_id=id(ab),name=ab.attacke.name,text=ABILITY_TEXT_OVERRIDES.get(ab.attacke.name, ab.attacke.text),keywords=keys,type=ab.attacke.type,
                 targets=ab.attacke.targets,used=ab.n_used,limit=min(limits)+bonus if limits else None,
                 cooldown=cooldown_cycles(owner,ab),watch_lock=watch_lock_turns(owner,ab,keywords),
                 available=available(owner,ab))
