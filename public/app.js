@@ -65,7 +65,7 @@ const descriptions={
  'Zellteilung':'Sacrifice a friendly monster. Summon two copies after your second next own turn.',
  'Zwei Wünsche':'Counter an unresolved ability.',
  'Zweite Chance':'Your limited-use abilities gain one additional use.',
- 'Zyklus des Lebens':"When a monster without Taunt dies and your graveyard isn't empty, revive a random monster from it without Taunt instead of burying the dying monster.",
+ 'Zyklus des Lebens':"When one of your non-Taunt monsters dies and your graveyard isn't empty, revive a random monster from it instead of burying the dying monster. The revived monster loses Taunt.",
  'Über dem Horizont':'Give a character +120 current and maximum health.',
  'Doppelter Spott':'Give Taunt to one or two opposing characters.',
  'Einen Schritt voraus':'Counter a counter ability on the stack.',

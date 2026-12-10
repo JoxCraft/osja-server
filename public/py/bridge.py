@@ -37,11 +37,11 @@ EVENT_COPY = {
     'Event - entferne Schnell': ('Fast expired', 'Fast from Schnell has expired.'),
     'Event - Effekt von "Schneller" abgelaufen': ('Schneller expired', 'Fast and No damage from Schneller have expired.'),
     'Event - entferne Wut': ('Rage expired', 'Remove 10 temporary Rage.'),
-    'Event - Zyklus des Lebens': ('Zyklus des Lebens · Revival', 'Revive a random monster from your graveyard without Taunt.'),
+    'Event - Zyklus des Lebens': ('Zyklus des Lebens · Revival', 'Revive a random monster from your graveyard. It loses Taunt.'),
     'Event - Zellteilung': ('Zellteilung · Copies summoned', 'Summon two copies of the sacrificed monster.'),
 }
 
-ZDL_TEXT = "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof ohne Spott wieder. Das sterbende Monster kommt nicht in den Friedhof."
+ZDL_TEXT = "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof wieder. Das wiederbelebte Monster verliert Spott; das sterbende Monster kommt nicht in den Friedhof."
 
 def effect_copy(attack):
     if attack.name == 'Zyklus des Lebens':

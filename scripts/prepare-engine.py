@@ -227,6 +227,6 @@ eng = importlib.util.module_from_spec(spec); sys.modules['engine'] = eng; spec.l
 catalog = []
 for key, value in vars(eng).items():
     if isinstance(value, eng.Attacke) and value.type in (0,1):
-        catalog.append(dict(key=key,name=value.name,text="Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell." if key == 'Schnell_Atk' else "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof ohne Spott wieder. Das sterbende Monster kommt nicht in den Friedhof." if key == 'Zyklus_des_Lebens' else value.text,type=value.type,targets=value.targets,keywords=[k.name for k in value.keywords]))
+        catalog.append(dict(key=key,name=value.name,text="Verleihe einer deiner Attacken zu Beginn der nächsten Endphase bis zum Ende dieses Zuges Schnell." if key == 'Schnell_Atk' else "Wenn eines deiner Monster ohne Spott stirbt und dein Friedhof nicht leer ist, belebe stattdessen ein zufälliges Monster aus deinem Friedhof wieder. Das wiederbelebte Monster verliert Spott; das sterbende Monster kommt nicht in den Friedhof." if key == 'Zyklus_des_Lebens' else value.text,type=value.type,targets=value.targets,keywords=[k.name for k in value.keywords]))
 (root / 'public/catalog.json').write_text(json.dumps(catalog,ensure_ascii=False))
 print(f'Prepared {len(catalog)} abilities; original engine untouched.')
