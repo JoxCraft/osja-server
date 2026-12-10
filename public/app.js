@@ -489,7 +489,18 @@ function syncBattleAuras(state){
  const ruhe=active?(state.ruhe_count||0):0;
  let atmosphere=layer.querySelector('.battle-atmosphere');
  if(!atmosphere){atmosphere=document.createElement('div');atmosphere.className='battle-atmosphere';atmosphere.setAttribute('aria-hidden','true');atmosphere.innerHTML='<div class="meadow-aura"></div><div class="calm-aura"></div><div class="snow-aura"></div>';layer.prepend(atmosphere);}
- atmosphere.style.setProperty('--meadow-alpha',green?Math.min(.85,.3+.15*green):0);
+ // Deterministic pixel grass tufts distributed across the arena floor.
+ const meadow=atmosphere.querySelector('.meadow-aura'), grassDensity=Math.min(160,green*36);
+ while(meadow.children.length>grassDensity)meadow.lastElementChild.remove();
+ while(meadow.children.length<grassDensity){
+  const i=meadow.children.length,n=document.createElement('i');
+  n.style.left=((i*43.73+7)%100)+'%';
+  n.style.top=(10+(i*29.31)%80)+'%';
+  n.style.setProperty('--grass-scale',(.75+(i*17%9)/10).toFixed(2));
+  n.style.setProperty('--grass-color',['#4c873d','#73ad49','#8ac45c','#376e36'][i%4]);
+  n.style.animationDelay=-(i*13%40)/10+'s';
+  meadow.append(n);
+ }
  atmosphere.style.setProperty('--calm-alpha',ruhe?Math.min(.78,.22+.15*ruhe):0);
  const flakes=atmosphere.querySelector('.snow-aura'), density=Math.min(192,snow*32);
  while(flakes.children.length>density)flakes.lastElementChild.remove();
