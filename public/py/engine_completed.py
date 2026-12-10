@@ -535,12 +535,12 @@ async def passen(lobby: Lobby):
                         pl = lobby.clients[lobby.starting].spieler
                         #check eot no dmg secret trigger
                         if not pl.stats.took_dmg_this_turn:
-                            for geheimnis in pl.stats.geheimnisse:
+                            for geheimnis in list(pl.stats.geheimnisse):
                                 if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                     await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
                             if not mon.stats.took_dmg_this_turn:
-                                for geheimnis in mon.stats.geheimnisse:
+                                for geheimnis in list(mon.stats.geheimnisse):
                                     if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                         await execute_geheimnis(lobby, geheimnis, mon)
                         #reset no dmg of other player
@@ -556,11 +556,11 @@ async def passen(lobby: Lobby):
                                 if attacke.attacke.name[:-3] == Zauberkunstück_Teil1.name[:-3]:
                                     await get_new_zauberkunstück_teil(lobby, mon, attacke)
                         #trigger bot secrets
-                        for geheimnis in pl.stats.geheimnisse:
+                        for geheimnis in list(pl.stats.geheimnisse):
                             if geheimnis.trigger == 3:
                                 await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
-                            for geheimnis in mon.stats.geheimnisse:
+                            for geheimnis in list(mon.stats.geheimnisse):
                                 if geheimnis.trigger == 3:
                                     await execute_geheimnis(lobby, geheimnis, mon)
                         #normal
@@ -582,12 +582,12 @@ async def passen(lobby: Lobby):
                         pl = lobby.clients[lobby.starting - 1].spieler
                         # check eot no dmg secret trigger
                         if not pl.stats.took_dmg_this_turn:
-                            for geheimnis in pl.stats.geheimnisse:
+                            for geheimnis in list(pl.stats.geheimnisse):
                                 if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                     await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
                             if not mon.stats.took_dmg_this_turn:
-                                for geheimnis in mon.stats.geheimnisse:
+                                for geheimnis in list(mon.stats.geheimnisse):
                                     if geheimnis.trigger == 2 and 0 < lobby.turntime and geheimnis.acquired_at < lobby.turntime:
                                         await execute_geheimnis(lobby, geheimnis, mon)
                         # reset no dmg of other player
@@ -603,11 +603,11 @@ async def passen(lobby: Lobby):
                                 if attacke.attacke.name[:-3] == Zauberkunstück_Teil1.name[:-3]:
                                     await get_new_zauberkunstück_teil(lobby, mon, attacke)
                         # trigger bot secrets
-                        for geheimnis in pl.stats.geheimnisse:
+                        for geheimnis in list(pl.stats.geheimnisse):
                             if geheimnis.trigger == 3:
                                 await execute_geheimnis(lobby, geheimnis, pl)
                         for mon in pl.monster:
-                            for geheimnis in mon.stats.geheimnisse:
+                            for geheimnis in list(mon.stats.geheimnisse):
                                 if geheimnis.trigger == 3:
                                     await execute_geheimnis(lobby, geheimnis, mon)
                         # normal
