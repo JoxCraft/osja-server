@@ -272,3 +272,20 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 /* Selected character's cumulative match counters. */
 #action-hint{margin-right:auto;min-width:0;font-variant-numeric:tabular-nums;color:var(--muted);font-size:11px;line-height:1.35;}
 .action-footer .pass-button{flex-shrink:0;}
+
+/* Persistent, non-interactive battlefield effects. */
+.battle-atmosphere,.meadow-aura,.calm-aura,.snow-aura{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.battle-atmosphere{isolation:isolate}
+.meadow-aura{top:68%;opacity:var(--meadow-alpha,0);background:radial-gradient(ellipse at 30% 100%,#7ed65b 0,transparent 65%),radial-gradient(ellipse at 75% 100%,#48a957 0,transparent 70%);animation:meadowBreathe 5s ease-in-out infinite alternate;transition:opacity .5s}
+.calm-aura{opacity:var(--calm-alpha,0);background:linear-gradient(115deg,transparent 22%,#c9d6e33d 45%,#e0e9f57a 50%,transparent 72%);background-size:230% 100%;box-shadow:inset 0 0 24px #dce8f6;animation:calmSweep 9s linear infinite;transition:opacity .5s}
+.snow-aura i{position:absolute;top:-8px;width:var(--flake-size);height:var(--flake-size);background:#f5fbff;opacity:.72;clip-path:polygon(50% 0,100% 35%,75% 100%,10% 85%,0 30%);animation:snowDrift linear infinite;filter:drop-shadow(0 0 2px #bde8ff)}
+@keyframes snowDrift{from{transform:translate(0,-8px) rotate(0)}to{transform:translate(var(--drift),600px) rotate(220deg)}}
+@keyframes meadowBreathe{from{transform:scaleX(1)}to{transform:scaleX(1.13) translateY(-4px)}}
+@keyframes calmSweep{from{background-position:100% 0}to{background-position:-100% 0}}
+.fighter-sprite.aura-wut,.monster-sprite.aura-wut{filter:drop-shadow(0 0 2px #ff3030) drop-shadow(0 0 var(--rage-glow,7px) #ed373a)!important}
+.aura-metal::after{content:'';position:absolute;inset:6% 20% 5%;border:1px solid #dbe8f6aa;border-radius:48% 48% 42% 42%;background:linear-gradient(115deg,transparent 32%,#e5f1ff38 48%,transparent 64%);background-size:230% 100%;box-shadow:inset 0 0 8px #cbd9e54d;animation:calmSweep 4s linear infinite;pointer-events:none}
+.effect-frost{animation:fxPulse .9s ease-out both}
+.effect-frost .effect-number{color:#d9f6ff;text-shadow:0 1px 3px #142c4c}
+.frost-hit svg{animation:frostFlash .8s ease-out}
+@keyframes frostFlash{0%,30%{filter:brightness(1.6) saturate(.4) drop-shadow(0 0 9px #aeeaff)}100%{filter:none}}
+@media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.meadow-aura,.calm-aura,.aura-metal::after,.frost-hit svg{animation:none}}
