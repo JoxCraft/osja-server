@@ -163,8 +163,9 @@ Langsam_aber_sicher = Attacke(name="Langsam, aber sicher",
                               text="10 * (Anzahl von dir erfolgreich ausgeführter Attacken) Schaden", keywords=[],
                               type=0, targets=[True, 0, 0, 0])
 Lebender_Baum = Attacke(name="Lebender Baum", text="Beschwöre ein 0/150 Monster", keywords=[Super3], type=0)
+Super2 = Keyword(name="Super2", text="kann nur alle zwei Züge eingesetzt werden", category=1, value=2)
 Lebender_Schild = Attacke(name="Lebender Schild", text="Wähle einen Charakter. Verleihe ihm Spott",
-                          keywords=[], type=0, targets=[True, 0, 0, 0])
+                          keywords=[Super2], type=0, targets=[True, 0, 0, 0])
 Lebenslehre = Attacke(name="Lebenslehre", text="Verleihe einem Monster eine deiner nicht Xmalig- nicht Superattacken",
                       keywords=[], type=0, targets=[True, True, 0, True])
 Lehren = Attacke(name="Lehren", text="Verleihe einem Charakter die Attacke Schwertschlag", keywords=[], type=0,

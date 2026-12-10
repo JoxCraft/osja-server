@@ -10,6 +10,13 @@ completed = source.replace('case "Zellteilung":\n                            pas
                             await completed_cell_division(lobby, atk)
                         case "Event - Zellteilung":
                             completed_summon_twins(lobby, atk)''')
+# Use the existing Super timing and copy restrictions for the Completed balance change.
+shield_definition = '''Lebender_Schild = Attacke(name="Lebender Schild", text="Wähle einen Charakter. Verleihe ihm Spott",
+                          keywords=[], type=0, targets=[True, 0, 0, 0])'''
+assert shield_definition in completed
+completed = completed.replace(shield_definition, '''Super2 = Keyword(name="Super2", text="kann nur alle zwei Züge eingesetzt werden", category=1, value=2)
+Lebender_Schild = Attacke(name="Lebender Schild", text="Wähle einen Charakter. Verleihe ihm Spott",
+                          keywords=[Super2], type=0, targets=[True, 0, 0, 0])''', 1)
 completed = completed.replace('case "Schuss und Schlag":\n                            pass', '''case "Schuss und Schlag" | "Schuss und Schlag (WIP)":
                             await completed_split_strike(lobby, atk)''')
 # Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.
@@ -222,8 +229,8 @@ async def completed_split_strike(lobby, atk):
         await damage(lobby, 30 + excess, replace(atk, t_1=atk.t_2))
 '''
 (root / 'public/py/engine_completed.py').write_text(completed)
-spec = importlib.util.spec_from_file_location('engine',root / 'public/py/engine.py')
-eng = importlib.util.module_from_spec(spec); sys.modules['engine'] = eng; spec.loader.exec_module(eng)
+spec = importlib.util.spec_from_file_location('engine_completed',root / 'public/py/engine_completed.py')
+eng = importlib.util.module_from_spec(spec); sys.modules[spec.name] = eng; spec.loader.exec_module(eng)
 catalog = []
 for key, value in vars(eng).items():
     if isinstance(value, eng.Attacke) and value.type in (0,1):

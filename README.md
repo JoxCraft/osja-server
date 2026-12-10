@@ -52,7 +52,7 @@ The **Rules** tab explains timing slots, damage, keywords, all 10 secrets, monst
 ## Original and Completed rules
 
 - **Original:** executes the submitted Python engine unchanged, including its quirks and unfinished abilities.
-- **Completed:** changes only the two unfinished handlers: Zellteilung and Schuss und Schlag. All existing resolved ability effects and timings are preserved. The new copy-reset and overkill policies are explained in the Rules tab.
+- **Completed:** implements Zellteilung and Schuss und Schlag, includes rule fixes, and gives Lebender Schild **Super 2**. Lebender Schild uses the same cooldown rules as the other Super abilities and cannot be taught with Lebenslehre or selected for Alles oder nichts.
 
 The host chooses the ruleset when creating a room. Completed is the default. Original practice is available through settings.
 
