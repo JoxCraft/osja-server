@@ -274,14 +274,18 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .action-footer .pass-button{flex-shrink:0;}
 
 /* Persistent, non-interactive battlefield effects. */
-.battle-atmosphere,.meadow-aura,.calm-aura,.snow-aura{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.battle-atmosphere,.snow-aura,.battle-floor-effects,.meadow-aura,.calm-aura{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .battle-atmosphere{isolation:isolate}
-.meadow-aura{top:65%;overflow:hidden}
-.meadow-aura i{position:absolute;width:18px;height:16px;background:var(--grass-color,#73ad49);clip-path:polygon(0 100%,0 60%,11% 60%,11% 72%,22% 72%,22% 84%,33% 84%,33% 45%,44% 45%,44% 10%,56% 10%,56% 45%,67% 45%,67% 73%,78% 73%,78% 48%,89% 48%,89% 30%,100% 30%,100% 100%);transform-origin:50% 100%;transform:scale(var(--grass-scale,1));animation:meadowBreathe 3s steps(2,end) infinite alternate;image-rendering:pixelated}
-.calm-aura{opacity:var(--calm-alpha,0);background:linear-gradient(115deg,transparent 22%,#c9d6e33d 45%,#e0e9f57a 50%,transparent 72%);background-size:230% 100%;box-shadow:inset 0 0 24px #dce8f6;animation:calmSweep 9s linear infinite;transition:opacity .5s}
+.battle-floor-effects{z-index:1}
+.meadow-aura{top:73%;bottom:3%;overflow:hidden}
+.grass-tuft{position:absolute;display:block;height:auto;opacity:1;overflow:visible;transform-origin:50% 100%;animation:grassSway 3.8s steps(2,end) infinite alternate}
+@keyframes grassSway{from{transform:skewX(-4deg)}to{transform:skewX(4deg)}}
+.calm-aura{top:66%;bottom:6%;display:grid;place-items:center}
+.calm-seal{width:94%;height:100%;opacity:.82;animation:calmSealPulse 5s ease-in-out infinite alternate}
+@keyframes calmSealPulse{from{opacity:.55}to{opacity:.88}}
 .snow-aura i{position:absolute;top:-8px;width:var(--flake-size);height:var(--flake-size);background:#f5fbff;opacity:.72;clip-path:polygon(50% 0,100% 35%,75% 100%,10% 85%,0 30%);animation:snowDrift linear infinite;filter:drop-shadow(0 0 2px #bde8ff)}
 @keyframes snowDrift{from{transform:translate(0,-8px) rotate(0)}to{transform:translate(var(--drift),600px) rotate(220deg)}}
-@keyframes meadowBreathe{from{transform:scale(var(--grass-scale,1)) skewX(-5deg)}to{transform:scale(var(--grass-scale,1)) skewX(5deg)}}
+
 @keyframes calmSweep{from{background-position:100% 0}to{background-position:-100% 0}}
 .fighter-sprite.aura-wut,.monster-sprite.aura-wut{filter:drop-shadow(0 0 2px #ff3030) drop-shadow(0 0 var(--rage-glow,7px) #ed373a)!important}
 .aura-metal::after{content:'';position:absolute;inset:6% 20% 5%;border:2px solid #dbe8f6dd;border-radius:48% 48% 42% 42%;background:linear-gradient(115deg,transparent 32%,#e5f1ff38 48%,transparent 64%);background-size:230% 100%;box-shadow:inset 0 0 13px #cbd9e588;animation:calmSweep 4s linear infinite;pointer-events:none}
@@ -289,4 +293,4 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .effect-frost .effect-number{color:#d9f6ff;text-shadow:0 1px 3px #142c4c}
 .frost-hit svg{animation:frostFlash 1.4s ease-out}
 @keyframes frostFlash{0%,30%{filter:brightness(1.6) saturate(.4) drop-shadow(0 0 9px #aeeaff)}100%{filter:none}}
-@media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.meadow-aura i,.calm-aura,.aura-metal::after,.frost-hit svg{animation:none}}
+@media(prefers-reduced-motion:reduce){.snow-aura i{animation:none;top:calc(10% + var(--flake-size)*10)}.grass-tuft,.calm-seal,.aura-metal::after,.frost-hit svg{animation:none}}
