@@ -852,8 +852,6 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
         await bridge.dispatch(0,'rematch');self.assertEqual(bridge.game.phase,3)
         await bridge.dispatch(1,'rematch');self.assertEqual(bridge.game.phase,0)
 
-if __name__=='__main__':unittest.main()
-
 
 class ExtraCycleRegression(unittest.IsolatedAsyncioTestCase):
     async def test_opposing_turn_overlap_sequences(self):
@@ -888,3 +886,5 @@ class ExtraCycleRegression(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(extra.n_used, 2)
         self.assertEqual(reacting.stats.atk_eingesetzt, (True, False))
         self.assertEqual(extra.last_used, 5)
+
+if __name__=='__main__':unittest.main()
