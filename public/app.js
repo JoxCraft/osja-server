@@ -214,12 +214,12 @@ function renderState(state){
   if(!me||!enemy)return;
   if(!old||old.viewer!==state.viewer||(state.phase===0&&old.phase!==0))S.selectedChar={pid:state.viewer,kind:'player'};
   resolveSelection(state);
-  document.body.classList.add('in-duel');updateHero(me,true);updateHero(enemy,false);
+  document.body.classList.add('in-duel');$('#practice-button').hidden=true;updateHero(me,true);updateHero(enemy,false);
   $('#profile-button').innerHTML=portrait(false,myMage());
   for(const [side,p] of [['friend',me],['enemy',enemy]])updateMonsters(side,p);
   syncBattleAuras(state);
   if(old&&old.phase===2&&state.phase===2)animateChanges(old,state);
-  $('#arena-mode').textContent='DUEL';
+  $('#arena-mode').textContent=state.practice?'PRACTICE':'DUEL';
   const mine=state.priority===state.viewer,ready=state.phase===2;let title,detail;
   const yourTurn=state.active===state.viewer,turnLabel=$('#turn-label');
   const turnNumber='Turn '+Math.max(1,state.turn+1);
@@ -556,12 +556,12 @@ async function loadEngine(selectedMode='completed'){
   S.engineReady=false;
   enginePromise=(async()=>{
     if(!py){await loadScript('https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js');py=await window.loadPyodide({indexURL:'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'});}
-    const [engine,bridge]=await Promise.all([fetch('/py/'+(selectedMode==='original'?'engine.py':'engine_completed.py')).then(r=>r.text()),fetch('/py/bridge.py').then(r=>r.text())]);
+    const [engine,bridge,practiceBot]=await Promise.all([fetch('/py/'+(selectedMode==='original'?'engine.py':'engine_completed.py')).then(r=>r.text()),fetch('/py/bridge.py').then(r=>r.text()),fetch('/py/practice_bot.py').then(r=>r.text())]);
     try{py.FS.mkdir('/osja');}catch{}
     // Record exact Schneesturm HP loss for presentation, without changing damage rules or source files.
     const visualEngine=engine.replace(/^(\s*)(atk\.owner\.stats|lobby\.clients\[atk\.owner\.spieler_id - 1\]\.spieler\.stats)\.leben -= stürme \* 10$/gm,(_,indent,stats)=>indent+stats+'.leben -= stürme * 10\n'+indent+stats+".visual_snow_health_lost = getattr("+stats+", 'visual_snow_health_lost', 0) + stürme * 10");
-    py.FS.writeFile('/osja/engine.py',visualEngine);py.FS.writeFile('/osja/bridge.py',bridge);
-    await py.runPythonAsync("import sys, json, importlib\nif '/osja' not in sys.path: sys.path.insert(0, '/osja')\nsys.modules.pop('engine', None)\nsys.modules.pop('bridge', None)\nimportlib.invalidate_caches()\nimport bridge");
+    py.FS.writeFile('/osja/engine.py',visualEngine);py.FS.writeFile('/osja/bridge.py',bridge);py.FS.writeFile('/osja/practice_bot.py',practiceBot);
+    await py.runPythonAsync("import sys, json, importlib\nif '/osja' not in sys.path: sys.path.insert(0, '/osja')\nsys.modules.pop('engine', None)\nsys.modules.pop('bridge', None)\nsys.modules.pop('practice_bot', None)\nimportlib.invalidate_caches()\nimport bridge");
     loadedMode=selectedMode;S.engineReady=true;
   })();
   try{await enginePromise;}finally{enginePromise=null;}
@@ -569,7 +569,6 @@ async function loadEngine(selectedMode='completed'){
 async function pyCall(method,args={}){py.globals.set('_osja_request',JSON.stringify([method,args]));return JSON.parse(await py.runPythonAsync('await bridge.call(*json.loads(_osja_request))'));}
 window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
   const state=JSON.parse(stateJSON);
-  if(state.practice&&pid===1)return JSON.stringify(botChoice(kind,state));
   if(S.isOnline&&pid===1&&S.isHost){
     const id=crypto.randomUUID();const packet={type:'choose',id,kind,state};S.waitingChoice=packet;
     const answer=new Promise((resolve,reject)=>{S.remoteChoice={id,resolve:v=>{S.waitingChoice=null;S.remoteChoice=null;resolve(JSON.stringify(v));},reject:e=>{S.waitingChoice=null;S.remoteChoice=null;reject(e);}};});
@@ -578,26 +577,6 @@ window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
   }
   renderState(state);return JSON.stringify(await chooseUI(kind,state));
 }};
-function botChoice(kind,state){
-  const me=state.players[1],enemy=state.players[0];
-  if(kind==='stack')return state.stack.filter(a=>a.status===0&&a.owner===0).at(-1)?.index??state.stack.filter(a=>a.status===0).at(-1)?.index??0;
-  if(kind.startsWith('ability:')){
-    const target=state.players[Number(kind.slice('ability:'.length))];
-    return {char:{pid:target.pid,kind:'player'},ab_id:target.attacks[0].ab_id};
-  }
-  if(kind==='copy-ability'||kind==='mind-control'){
-    const ab_id=(kind==='copy-ability'?state.copy_targets:state.mind_control_targets)[0];
-    for(const player of state.players){
-      if(player.attacks.some(a=>a.ab_id===ab_id))return {char:{pid:player.pid,kind:'player'},ab_id};
-      const monster=player.monsters.find(m=>m.attacks.some(a=>a.ab_id===ab_id));
-      if(monster)return {char:{pid:player.pid,kind:'monster',index:monster.index},ab_id};
-    }
-    throw new Error('No eligible ability to copy.');
-  }
-  if(kind==='ability'){const a=enemy.attacks.find(a=>!a.keywords.includes('Passiv'))||me.attacks[0];return {char:{pid:a===me.attacks[0]?1:0,kind:'player'},ab_id:a.ab_id};}
-  const name=state.stack.at(-1)?.name||'';
-  return {pid:/Heilung|Horizont|Schild/.test(name)?1:0,kind:'player'};
-}
 function chooseUI(kind,state,promptId){
   return new Promise((resolve,reject)=>{
     setTargetReview();
@@ -718,23 +697,29 @@ async function perform(action,data={},fromSiteTool=false){
 }
 function cleanError(e){const msg=e.message||String(e);if(msg.includes('Ability cancelled')||msg.includes('Selection cancelled'))return 'Ability cancelled. Your move was restored.';return msg.split('\n').filter(Boolean).at(-1)||'Something interrupted the move. Please try again.';}
 async function pumpBot(){
-  if(botRunning||S.isOnline)return;botRunning=true;
-  try{let steps=0;while(S.state?.phase===2&&S.state.priority===1&&steps++<20){
-    await new Promise(r=>setTimeout(r,450));
-    // Bot options are obtained privately from the same Python availability logic.
-    const bot=await pyCall('snapshot',{viewer:1}),own=bot.players[1],opts=own.attacks.filter(a=>a.available);
-    let a=own.hp<280?opts.find(a=>a.name==='Heilung'):null;
-    a=a||opts.find(a=>a.name==='Schwertschlag')||opts.find(a=>a.name==='Seelenschlag')||opts.find(a=>a.name==='Wand')||opts[0];
-    if(a&&!bot.reaction)await executeHost(1,'play',{char:{pid:1,kind:'player'},ab_id:a.ab_id});
-    else await executeHost(1,'pass');
-  }}finally{botRunning=false;}
+  if(botRunning||!S.state?.practice)return;
+  botRunning=true;
+  try{
+    while(S.state?.practice&&S.state.phase===2&&S.state.priority===1){
+      await new Promise(resolve=>setTimeout(resolve,150));
+      await executeHost(1,'bot');
+    }
+  }finally{botRunning=false;}
 }
 async function startPractice(selectedMode='completed'){
-  if(S.busy)return;S.busy=true;S.isOnline=false;S.session=null;S.guest=null;S.onlinePeer=false;S.gameStarted=false;S.mode=selectedMode;S.selectedChar={pid:0,kind:'player'};autoScreen=null;
-  clearTimeout(guestWaitTimer);realtime?.close();realtime=null;sessionStorage.removeItem('osja-session');sessionStorage.removeItem('osja-checkpoint');
-  setConnection('Preparing the arena');$('#prompt-title').textContent='Preparing your abilities';$('#prompt-detail').textContent='Loading the original game engine. First visits take a moment.';$('#setup-button').disabled=true;
-  try{await loadEngine(selectedMode);await pyCall('start',{names:[S.name,'The Wanderer'],selected_mode:selectedMode,is_practice:true});S.busy=false;await syncState();setConnection('Practice arena');closeModal();showView('arena');}
-  catch(e){S.busy=false;setConnection('Runtime unavailable',true);$('#setup-button').classList.remove('hidden');$('#setup-button').textContent='Retry loading';$('#setup-button').disabled=false;toast(cleanError(e));}
+  if(S.busy||S.isOnline)return;
+  S.busy=true;S.session=null;S.guest=null;S.onlinePeer=false;S.gameStarted=false;S.mode=selectedMode;
+  S.selectedChar={pid:0,kind:'player'};autoScreen=null;
+  clearTimeout(guestWaitTimer);realtime?.close();realtime=null;
+  sessionStorage.removeItem('osja-session');sessionStorage.removeItem('osja-checkpoint');
+  const button=$('#practice-button');button.disabled=true;
+  setConnection('Preparing practice');
+  try{
+    await loadEngine(selectedMode);
+    await pyCall('start',{names:[S.name,S.name==='The Wanderer'?'The Challenger':'The Wanderer'],selected_mode:selectedMode,is_practice:true});
+    S.busy=false;closeModal();showView('arena');setConnection('Practice arena');await syncState();
+  }catch(e){setConnection('Runtime unavailable',true);toast(cleanError(e));}
+  finally{S.busy=false;button.disabled=false;}
 }
 
 let lobbyBrowser=null,lobbyGen=0,openRoomChannel=null;
@@ -887,7 +872,7 @@ $('.arena-panel').addEventListener('click',e=>{
  const hit=characterHit(e.target,S.state.viewer);
  if(hit){closeBattleDrawers();selectCharacter(hit.pid,hit.kind,hit.index);}
 });
-$('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
+$('#pass-button').onclick=()=>perform('pass');$('#online-button').onclick=()=>openOnline();$('#practice-button').onclick=()=>startPractice();$('#setup-button').onclick=()=>{if(!S.state)openOnline();else if(S.state.phase===0)openDeck();else if(S.state.phase===1)openBid();else if(S.state.phase===3)openResult();};
 $('#settings-button').onclick=openSettings;$('#profile-button').onclick=openSettings;$('#quick-rules').onclick=()=>showView('rules');
 $('#room-code').onclick=copyInvite;
 
@@ -897,7 +882,7 @@ $('#draw-button').onclick=()=>{if(S.state)perform('draw');};
 $('#resign-button').onclick=()=>{if(!S.state||duelBusy())return;openModal('resign',modalHeader('Concede duel?')+'<div class="modal-body"><div class="modal-footer"><button class="button secondary" data-close>Keep playing</button><button class="button primary" id="confirm-resign">Concede duel</button></div></div>');$('#confirm-resign').onclick=()=>{closeModal();perform('resign');};};
 document.addEventListener('keydown',e=>{if($('#modal').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==='Escape'&&resumeTargetChoice){e.preventDefault();$('#resume-target').click();return;}if(e.code==='Space'&&document.activeElement.matches('button,[role="button"]'))return;if(e.code==='Space'){e.preventDefault();if(!$('#pass-button').disabled)perform('pass');}else if(/^[1-9]$/.test(e.key)){const c=$$('#hand .ability-card')[Number(e.key)-1];c?.click();}});
 
-function renderIdle(){if(resumeTargetChoice)S.cancelChoice?.();S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';$('.battle-floor-effects')?.remove();$('.battle-background')?.classList.remove('ruhe-night','ruhe-starry');setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
+function renderIdle(){$('#practice-button').hidden=false;if(resumeTargetChoice)S.cancelChoice?.();S.guestChoicePending=false;hidePreview();renderHeldSecrets([]);S.state=null;S.selectedChar={pid:0,kind:'player'};$('#hand').classList.remove('opponent-hand');$('#friend-hero').classList.remove('character-selected');$('#enemy-hero').classList.remove('character-selected');$('#hand-help').classList.remove('opponent-label');updateDisconnect();document.body.classList.remove('in-duel');closeBattleDrawers();$('#stack-preview').textContent='';$('#fx-layer').innerHTML='';$('.battle-floor-effects')?.remove();$('.battle-background')?.classList.remove('ruhe-night','ruhe-starry');setConnection('Lobby');$('#prompt-title').textContent='Find a battle';$('#prompt-detail').textContent='';$('#setup-button').textContent='Open lobby';$('#setup-button').disabled=false;$('#setup-button').classList.remove('hidden');$('#arena-mode').textContent='';$('#turn-label').textContent='';$('#turn-label').classList.remove('your-turn','opponent-turn');$('#priority-pill').classList.remove('own-priority');$('#friend-hero').classList.remove('active-turn');$('#enemy-hero').classList.remove('active-turn');$('#friend-hero').dataset.mage='';$('#friend-hero').dataset.info='';$('#friend-hero').innerHTML='<div class="hero-info"><div class="hero-name">'+escape(S.name)+'</div></div><div class="fighter-sprite">'+fighter(myMage())+'</div><span class="fighter-shadow"></span>';$('#enemy-hero').dataset.mage='';$('#enemy-hero').dataset.info='';$('#enemy-hero').innerHTML='';$('#friend-monsters').innerHTML='';$('#enemy-monsters').innerHTML='';$('#hand').innerHTML='';$('#hand-count').textContent='0';$('#stack-list').innerHTML='<p class="empty-stack">Empty</p>';$('#stack-count').textContent='0';$('#battle-log').innerHTML='';$('#room-code').classList.add('hidden');$('#priority-pill').textContent='Not in battle';$('#phase-steps').innerHTML='';$('#pass-button').disabled=true;$('#draw-button').disabled=true;$('#resign-button').disabled=true;$('#profile-button').innerHTML=portrait(false,myMage());$('#hand-help').textContent='';}
 function chatDuel(room){
   const guestProgress=new EventTarget();
   let guestRevision=0,chatJoining=false,joinError;
@@ -1030,6 +1015,7 @@ async function boot(){
     }
     if(S.isOnline)return;
     if(room)openOnline('join');
+    else if(params.has('practice'))await startPractice(params.get('practice')==='original'?'original':'completed');
     else if(params.get('view')==='guide')showView('rules');
   }catch(e){toast(cleanError(e));setConnection('Unavailable',true);}
 }

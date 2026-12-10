@@ -14,7 +14,10 @@ def load(name,path):
     return module
 eng=load('engine',ROOT/'public/py/engine.py')
 ext=load('engine_completed',ROOT/'public/py/engine_completed.py')
+practice_bot=load('practice_bot',ROOT/'public/py/practice_bot.py')
 bridge=load('osja_bridge',ROOT/'public/py/bridge.py')
+with patch.dict(sys.modules, {'engine': ext}):
+    completed_bot=load('completed_practice_bot',ROOT/'public/py/practice_bot.py')
 
 class Dummy:
     async def message(self,text): pass
@@ -24,6 +27,145 @@ def game(module):
     lobby=module.Lobby('test',[module.Client(Dummy(),module.Spieler(0,'Alpha')),module.Client(Dummy(),module.Spieler(1,'Beta'))])
     lobby.phase=2;lobby.starting=0;lobby.priority=0;lobby.turntime=2
     return lobby,lobby.clients[0].spieler,lobby.clients[1].spieler
+
+class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
+    def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
+        self.assertGreaterEqual(len(completed_bot.BUILDS), 10)
+        self.assertEqual(len(set(completed_bot.BUILDS)), len(completed_bot.BUILDS))
+        for module, bot in ((eng, practice_bot), (ext, completed_bot)):
+            for base, skirmishes in bot.BUILDS:
+                with self.subTest(engine=module.__name__, loadout=base):
+                    self.assertEqual(len(set(base)), 6 if 'Verführerisches_Angebot' in base else 4)
+                    self.assertEqual(len(set(skirmishes)), 3 if 'Immer_vorbereitet' in base else 0)
+                    self.assertTrue(all(getattr(module, key).type == 0 for key in base))
+                    self.assertTrue(all(getattr(module, key).type == 1 for key in skirmishes))
+                    pick = bot.new_loadout({'base': base, 'skirmishes': skirmishes})
+                    self.assertNotEqual((tuple(pick['base']), tuple(pick['skirmishes'])), (base, skirmishes))
+
+    async def test_practice_uses_a_private_bot_loadout_and_normal_setup(self):
+        for module, bot, mode in ((eng, practice_bot, 'original'), (ext, completed_bot, 'completed')):
+            with self.subTest(mode=mode), patch.object(bridge, 'eng', module), patch.object(bridge, 'practice_bot', bot):
+                await bridge.start(['Alpha', 'Wanderer'], mode, True)
+                public = bridge.snapshot(0)
+                self.assertEqual(public['picks_ready'], [False, True])
+                self.assertEqual(public['players'][1]['attacks'], [])
+                await bridge.dispatch(0, 'pick', {'base': ['Schwertschlag', 'Messerstich', 'Heilung', 'Konter']})
+                self.assertEqual(bridge.snapshot(0)['bid_ready'], [False, True])
+                await bridge.dispatch(0, 'bid', {'amount': 0})
+                for _ in range(8):
+                    if bridge.game.priority == 1:
+                        await bridge.dispatch(1, 'bot')
+                    else:
+                        await bridge.dispatch(0, 'pass')
+                self.assertGreater(bridge.game.turntime, 2)
+
+    async def test_bot_counters_lethal_and_takes_visible_lethal(self):
+        duel, human, bot = game(ext)
+        human.stop_react = bot.stop_react = True
+        duel.priority, duel.reaktion = 1, True
+        finale = ext.AttackeBesitz(ext.Finale)
+        human.stats.attacken = [finale]
+        bot.atk_known = [finale]
+        bot.stats.attacken = [ext.AttackeBesitz(ext.Konter), ext.AttackeBesitz(ext.Verrat)]
+        bot.stats.leben = 120
+        duel.stack.attacken.append(ext.AttackeEingesetzt(ext.Finale, human, t_1=bot))
+        response = await completed_bot.choose_move(duel)
+        self.assertEqual((response.slot, response.stack), (0, 0))
+        await completed_bot.apply(duel, response)
+        await ext.passen(duel)
+        self.assertEqual(bot.stats.leben, 120)
+        duel.turntime, duel.priority = 7, 1
+        bot.stats.atk_eingesetzt = (False, False)
+        human.stats.leben = 75
+        lethal = await completed_bot.choose_move(duel)
+        self.assertEqual((lethal.slot, lethal.first), (1, (0, 0)))
+        await completed_bot.apply(duel, lethal)
+        await ext.passen(duel)
+        self.assertEqual(duel.winner, bot.name)
+
+    async def test_bot_uses_monsters_and_does_not_read_an_unrevealed_card_or_secret(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        ext.monster(duel, bot, 50, 50)
+        bot.monster[0].stats.atk_eingesetzt = (False, False)
+        human.stats.leben = 40
+        human.stats.attacken = [ext.AttackeBesitz(ext.Konter)]
+        human.stats.geheimnisse = [ext.all_geheimnisse[0]]
+        rng = completed_bot.random.getstate()
+        before = await completed_bot.choose_move(duel)
+        human.stats.attacken = [ext.AttackeBesitz(ext.Finale)]
+        human.stats.geheimnisse = [ext.all_geheimnisse[6]]
+        after = await completed_bot.choose_move(duel)
+        self.assertEqual(before, after)
+        self.assertEqual(completed_bot.random.getstate(), rng)
+        human.stats.attacken = []
+        human.stats.geheimnisse = []
+        lethal = await completed_bot.choose_move(duel)
+        self.assertEqual((lethal.owner, lethal.first), (1, (0, 0)))
+
+    async def test_wieder_normal_keeps_the_live_target_and_ignores_setup_passives(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        hidden, offer, prepared, second_chance, finale = map(ext.AttackeBesitz, (
+            ext.Heilung, ext.Verführerisches_Angebot, ext.Immer_vorbereitet, ext.Zweite_Chance, ext.Finale))
+        human.stats.attacken = [hidden, offer, prepared, second_chance, finale]
+        bot.atk_known = [offer, prepared, second_chance, finale]
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Wieder_normal, ext.Sicherer_Schlag, ext.Schneesturm)))
+        removal = [move for move in completed_bot.moves(duel) if move is not None and move.slot == 0]
+        self.assertCountEqual([(move.first, move.ability_slot) for move in removal], [((0, 0), 3), ((1, 0), 2)])
+        target = next(move for move in removal if move.first == (0, 0))
+        for sample in (0, 1):
+            copied = completed_bot.belief(duel, 1, completed_bot.random.Random(5), sample)
+            await completed_bot.apply(copied, target)
+            projected_enemy = copied.clients[0].spieler
+            names = [card.attacke.name for card in projected_enemy.stats.attacken]
+            self.assertIn(offer.attacke.name, names)
+            self.assertNotIn(second_chance.attacke.name, names)
+        human.stats.attacken.remove(second_chance)
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual(move.slot, 1)
+
+    async def test_bot_uses_uncounterable_lethal_and_baits_a_mirror_shield(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        human.stop_react = bot.stop_react = True
+        human.stats.leben = 85
+        counter = ext.AttackeBesitz(ext.Konter)
+        human.stats.attacken = [counter]
+        bot.atk_known = [counter]
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schwertschlag, ext.Geheime_Mission)))
+        lethal = await completed_bot.choose_move(duel)
+        self.assertEqual(lethal.slot, 1)
+
+        human.stats.attacken = []
+        bot.atk_known = []
+        human.stats.spiegelschilder = 1
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schwertschlag, ext.Messerstich)))
+        bait = await completed_bot.choose_move(duel)
+        self.assertEqual(bait.slot, 1)
+        await completed_bot.apply(duel, bait)
+        await ext.passen(duel)
+        self.assertEqual(human.stats.spiegelschilder, 0)
+        self.assertEqual(human.stats.leben, 85)
+        lethal = await completed_bot.choose_move(duel)
+        self.assertEqual(lethal.slot, 0)
+
+    async def test_bot_counters_the_counter_that_would_stop_its_lethal(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority, duel.reaktion = 7, 1, True
+        human.stop_react = bot.stop_react = True
+        human.stats.leben = 90
+        bot.stats.atk_eingesetzt = (True, False)
+        bot.stats.attacken = [ext.AttackeBesitz(ext.Einen_Schritt_voraus)]
+        duel.stack.attacken.extend([
+            ext.AttackeEingesetzt(ext.Schwertschlag, bot, t_1=human),
+            ext.AttackeEingesetzt(ext.Konter, human, t_stk=0),
+        ])
+        response = await completed_bot.choose_move(duel)
+        self.assertEqual(response.stack, 1)
+        await completed_bot.apply(duel, response)
+        await ext.passen(duel)
+        self.assertEqual(duel.winner, bot.name)
 
 class OriginalRules(unittest.IsolatedAsyncioTestCase):
     def test_original_engine_identity(self):

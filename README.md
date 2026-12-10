@@ -52,17 +52,21 @@ The **Rules** tab explains timing slots, damage, keywords, all 10 secrets, monst
 ## Play against ChatGPT
 
 1. Create a private room in your usual browser and keep the host tab open.
-2. In a regular conversation in the ChatGPT desktop app, open the built-in browser in a separate guest tab and visit the room invite with `&chat=1` appended. An invite ending in `?room=ABCD2345` becomes `?room=ABCD2345&chat=1`.
+2. In Work or Codex in the ChatGPT desktop app, open the built-in browser in a separate guest tab and visit the room invite with `&chat=1` appended. An invite ending in `?room=ABCD2345` becomes `?room=ABCD2345&chat=1`.
 3. Check **Site tools** in the built-in browser, then ask ChatGPT to use the OSJA tools to join as your opponent, choose its own loadout, and play its turns.
 
 This requires a ChatGPT desktop account with [Site tools](https://help.openai.com/en/articles/20001423-using-site-tools-in-the-chatgpt-desktop-app). The tools act from the guest seat and show the same information as a human guest. Keep both tabs open. If a conversation turn ends while the match is waiting on a move, ask ChatGPT to continue.
+
+## Practice against the bot
+
+Select **Play vs. bot** and choose your own loadout and opening bid. The opponent rotates among 14 loadouts, including Tempo Ruhe, Gelbe Karte, Secrets, Rage and Schneesturm. It searches the stack for replies and looks ahead to a common turn boundary using the rules engine. Its estimates for unrevealed abilities and secrets use public information. Practice runs in your browser and does not require an online room or ChatGPT.
 
 ## Original and Completed rules
 
 - **Original:** executes the submitted Python engine unchanged, including its quirks and unfinished abilities.
 - **Completed:** implements Zellteilung and Schuss und Schlag, includes rule fixes, and gives Lebender Schild **Super 2**. Lebender Schild uses the same cooldown rules as the other Super abilities and cannot be taught with Lebenslehre or selected for Alles oder nichts.
 
-The host chooses the ruleset when creating a room. Completed is the default. Original practice is available through settings.
+The host chooses the ruleset when creating a room. Completed is the default. To practice under Original rules, visit `/?practice=original`.
 
 ## Local development
 
