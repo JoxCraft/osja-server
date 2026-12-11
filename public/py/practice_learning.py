@@ -90,6 +90,8 @@ STYLES = (
 
 
 def style(cards):
+    if 'Schneller' in cards and 'Sicherer_Schlag' in cards:
+        return 'swift'
     return next((name for key, name in STYLES if key in cards), 'pressure')
 
 
@@ -103,8 +105,11 @@ FLEX_SKIRMISHES = {
     'revival': ('Sandsturm', 'Wieder_normal', 'Heilung2', 'Grüne_Wiese'),
     'reflect': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
     'disruption': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
+    'swift': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
     'pressure': ('Grüne_Wiese', 'Wieder_normal', 'Heilung2', 'Sandsturm', 'Einen_Schritt_voraus'),
 }
+SIGNATURE_SKIRMISHES = frozenset(('Ruhe', 'Sandsturm', 'Grüne_Karte', 'Geschwindigkeitstraining',
+                                  'Schuss_und_Schlag'))
 
 
 def learned_variants(roster, history):
@@ -117,7 +122,7 @@ def learned_variants(roster, history):
         flex = FLEX_SKIRMISHES.get(style(base + skirmishes), ())
         replacement = max((card for card in flex if card not in skirmishes),
                           key=lambda card: exposed.get(card, 0), default=None)
-        outgoing = min((card for card in skirmishes if card in flex),
+        outgoing = min((card for card in skirmishes if card in flex and card not in SIGNATURE_SKIRMISHES),
                        key=lambda card: exposed.get(card, 0), default=None)
         if replacement and outgoing and exposed.get(replacement, 0) >= 1.2 + exposed.get(outgoing, 0):
             variant = (base, tuple(replacement if card == outgoing else card for card in skirmishes))
@@ -132,20 +137,24 @@ def choose_loadout(pool, previous, history, rng):
     prior_style = style(previous)
     alternative_styles = {style(base + skirmishes) for base, skirmishes in pool} - {prior_style}
     weights = []
-    recent_style = style(history[-1]['seen'])
+    recent = set(history[-1]['seen'])
+    recent_style = style(recent)
     for base, skirmishes in pool:
         signature = base + skirmishes
         family = style(signature)
-        wins = losses = 2
+        wins = losses = 1.5
         for age, match in enumerate(reversed(history)):
             if style(match['own']) != family:
                 continue
             weight = (.93 ** age) * (1.0 if tuple(match['own']) == signature else .45)
-            if style(match['seen']) == recent_style:
-                weight *= 1.35
+            seen = set(match['seen'])
+            if seen and recent:
+                # Reveals can be incomplete even with the same opposing build.
+                similarity = len(seen & recent) / max(len(seen), len(recent))
+                weight *= .65 + 1.55 * similarity + .35 * (style(seen) == recent_style)
             wins += weight * match['result']
             losses += weight * (1 - match['result'])
         sampled = rng.betavariate(wins, losses)
         variety = .2 if family == prior_style and alternative_styles else 1
-        weights.append(variety * (.25 + sampled ** 2))
+        weights.append(variety * (.12 + sampled ** 3))
     return rng.choices(pool, weights)[0]
