@@ -912,8 +912,8 @@ async def all_damage(lobby: Lobby, damage: int, attacke: AttackeEingesetzt):
     for mon in target.monster:
         mons.append(mon)
     for mon in mons:
-        damage = real_damage_calc(lobby, damage, attacke, mon)
-        await dmg(lobby, mon, damage, attacke.owner)
+        monster_damage = real_damage_calc(lobby, damage, attacke, mon)
+        await dmg(lobby, mon, monster_damage, attacke.owner)
 
 
 async def add_secret_to_secrets(lobby: Lobby, target: Spieler | Monster, secret: Geheimnis):

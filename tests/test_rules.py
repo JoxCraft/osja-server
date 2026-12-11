@@ -28,6 +28,23 @@ def game(module):
     lobby.phase=2;lobby.starting=0;lobby.priority=0;lobby.turntime=2
     return lobby,lobby.clients[0].spieler,lobby.clients[1].spieler
 
+class AreaDamageRegression(unittest.IsolatedAsyncioTestCase):
+    async def test_sandstorm_applies_calm_once_per_target(self):
+        g, a, b = game(ext)
+        ext.monster(g, b, 0, 150)
+        ext.monster(g, b, 0, 150)
+        for calm_count in (0, 1, 2):
+            with self.subTest(calm_count=calm_count):
+                g.atkmod = -30 * calm_count
+                b.stats.leben = 500
+                for mon in b.monster:
+                    mon.stats.leben = 150
+                await ext.all_damage(g, 50, ext.AttackeEingesetzt(ext.Sandsturm, a))
+                expected = max(0, 50 - 30 * calm_count)
+                self.assertEqual(b.stats.leben, 500 - expected)
+                self.assertEqual([mon.stats.leben for mon in b.monster], [150 - expected] * 2)
+
+
 class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
         self.assertGreaterEqual(len(completed_bot.BUILDS), 12)

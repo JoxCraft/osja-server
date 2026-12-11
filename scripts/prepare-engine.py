@@ -258,6 +258,10 @@ async def completed_split_strike(lobby, atk):
     if atk.t_2 is not None:
         await damage(lobby, 30 + excess, replace(atk, t_1=atk.t_2))
 '''
+# AoE damage must use the original base damage independently for each monster.
+aoe_damage = "        damage = real_damage_calc(lobby, damage, attacke, mon)\n        await dmg(lobby, mon, damage, attacke.owner)"
+assert completed.count(aoe_damage) == 1
+completed = completed.replace(aoe_damage, "        monster_damage = real_damage_calc(lobby, damage, attacke, mon)\n        await dmg(lobby, mon, monster_damage, attacke.owner)", 1)
 (root / 'public/py/engine_completed.py').write_text(completed)
 spec = importlib.util.spec_from_file_location('engine_completed',root / 'public/py/engine_completed.py')
 eng = importlib.util.module_from_spec(spec); sys.modules[spec.name] = eng; spec.loader.exec_module(eng)
