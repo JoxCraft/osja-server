@@ -10,25 +10,36 @@ import engine as eng
 
 
 BUILDS = (
-    # Tempo Ruhe: reduce modifiable damage and keep a fixed finisher. Taunt
-    # bypass and counter-countering protect the plan against boards and control.
+    # Tempo Ruhe and fixed damage.
     (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet',
       'Verführerisches_Angebot', 'Bitte_extra'),
-     ('Ruhe', 'Doppelter_Spott', 'Einen_Schritt_voraus')),
-    # Spam: build up a repeatable finisher while preserving it with counters.
+     ('Ruhe', 'Grüne_Wiese', 'Einen_Schritt_voraus')),
+    (('Sicherer_Schlag', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
+     ('Ruhe', 'Wieder_normal', 'Sandsturm')),
+    # Repeatable scaling, Yellow Card and other protected finishers.
     (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
       'Immer_vorbereitet', 'Verführerisches_Angebot'),
-     ('Einen_Schritt_voraus', 'Doppelter_Spott', 'Wachsames_Auge2')),
-    # Gelbe Karte: set up the second hit and retain reliable repeat damage.
+     ('Einen_Schritt_voraus', 'Sandsturm', 'Wieder_normal')),
     (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
-     ('Doppelter_Spott', 'Einen_Schritt_voraus', 'Grüne_Karte')),
-    # Secret engine: turn repeated triggers into damage and reuse them with Prestige.
-    (('Zauberkunststück', 'Prestige', 'Zweite_Chance', 'Immer_vorbereitet',
-      'Verführerisches_Angebot', 'Meister_der_Magie'),
-     ('Sandsturm', 'Doppelter_Spott', 'Gutes_Auge')),
-    # Schneeritual: force trades in our own turn to power Finales Ritual.
+     ('Einen_Schritt_voraus', 'Sandsturm', 'Grüne_Karte')),
+    (('Sicherer_Schlag', 'Gelbe_Karte', 'Zweite_Chance', 'Über_dem_Horizont'), ()),
+    (('Sicherer_Schlag', 'Finale', 'Zweite_Chance', 'Immer_vorbereitet'),
+     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Sandsturm')),
+    (('Geheime_Mission', 'Sichere_und_geheime_Mission', 'Immer_vorbereitet', 'Über_dem_Horizont'),
+     ('Sandsturm', 'Grüne_Wiese', 'Heilung2')),
+    # Secrets, revival, and reflect defenses.
+    (('Zauberkunststück', 'Prestige', 'Sicherer_Schlag', 'Über_dem_Horizont'), ()),
+    (('Zauberkunststück', 'Sicherer_Schlag', 'Über_dem_Horizont', 'Zweite_Chance',
+      'Verführerisches_Angebot', 'Immer_vorbereitet'),
+     ('Ruhe', 'Gutes_Auge', 'Einen_Schritt_voraus')),
+    (('Zyklus_des_Lebens', 'Freund_der_Tiere', 'Heilung', 'Immer_vorbereitet'),
+     ('Heilung2', 'Wieder_normal', 'Sandsturm')),
+    (('Sicherer_Schlag', 'Spiegelschild', 'Zweite_Chance', 'Immer_vorbereitet'),
+     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Wieder_normal')),
+    (('Verrat', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
+     ('Wieder_normal', 'Grüne_Wiese', 'Heilung2')),
+    # Snow can support ritual burst or pressure during the other turn.
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
-    # Schneesturm aggro: make Messerstich Fast for off-turn snow damage.
     (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
 )
 
@@ -86,13 +97,23 @@ def new_loadout(previous=None):
     # Original can leave a Fast Extra playable indefinitely in the off-turn
     # overlap. Keep the Schnell/Messerstich package in Completed practice.
     roster = BUILDS if completed else tuple(build for build in BUILDS if 'Schnell_Atk' not in build[0])
+    rotation = []
     if previous:
-        exclude = tuple(previous.get('base', ())), tuple(previous.get('skirmishes', ()))
-        base, skirmishes = random.SystemRandom().choice([build for build in roster if build != exclude])
+        last = tuple(previous.get('base', ())) + tuple(previous.get('skirmishes', ()))
+        rotation = [tuple(loadout) for loadout in previous.get('practice_rotation', ())]
+        if last not in rotation:
+            rotation.append(last)
+        unseen = [build for build in roster if build[0] + build[1] not in rotation]
+        if not unseen:
+            unseen = [build for build in roster if build[0] + build[1] != last]
+            rotation = []
+        base, skirmishes = random.SystemRandom().choice(unseen)
     else:
         opener = 'Schnell_Atk' if completed else 'Finales_Ritual'
         base, skirmishes = next(build for build in roster if opener in build[0])
-    return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True))
+    rotation.append(base + skirmishes)
+    return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True),
+                practice_rotation=[list(loadout) for loadout in rotation])
 
 
 def bid(player):
@@ -272,11 +293,28 @@ def waits_for_later_window(lobby, owner, card):
     mage = character(lobby, owner.spieler_id, 0)
     enemy = character(lobby, 1 - owner.spieler_id, 0)
     own_turn = eng.is_my_turn(lobby, owner)
+    if ability is eng.Verrat and not owner.is_monster and not lobby.reaktion and mage.stop_start:
+        # An unused normal slot can still be spent in the next opposing turn.
+        # Moving the same attack there makes the opponent pay the snow tax.
+        snow = count_passive(lobby, eng.Schneesturm)
+        if snow:
+            if not own_turn and not owner.stats.atk_eingesetzt[0]:
+                return False
+            if own_turn and (lobby.turntime < 245 or not hasattr(eng, 'ability_target_owner')):
+                hit = expected_damage(lobby, owner, card, enemy)
+                meadow = count_passive(lobby, eng.Grüne_Wiese)
+                later = expected_damage(lobby, owner, card, enemy, off_turn=True, meadow=meadow)
+                taunted = not enemy.stats.spott and any(monster.stats.spott for monster in enemy.monster)
+                can_finish = hit >= enemy.stats.leben and not taunted and not enemy.stats.spiegelschilder
+                if not can_finish and later + 20 * snow >= hit:
+                    return True
     if not lobby.reaktion and lobby.turntime % 5 < 2 and mage.stop_end:
         # Both sides still have main/end windows ahead. Keep the same slot and
         # learn what the other player does first. Schnell's grant is the exception:
         # it must already be on the schedule before the desired end phase begins.
         if ability is eng.Schnell_Atk:
+            return False
+        if ability is eng.Ruhe and not own_turn and not owner.stats.atk_eingesetzt[0]:
             return False
         return expected_damage(lobby, owner, card, enemy, off_turn=not own_turn) < enemy.stats.leben
     if ability is eng.Über_dem_Horizont and not own_turn and owner.stats.atk_eingesetzt[0]:
@@ -505,7 +543,12 @@ def secret_value(secret):
                  if template.attacke.name == secret.attacke.name), 0)
 
 
-def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0):
+def count_passive(lobby, ability):
+    return sum(card.attacke is ability for pid in (0, 1) for unit in side(lobby, pid)
+               for card in unit.stats.attacken)
+
+
+def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, calm=True):
     ability = card.attacke
     name = ability.name.removesuffix(' (WIP)')
     keywords = keys(card)
@@ -520,7 +563,7 @@ def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0):
         return 0
     hits = MULTIHIT.get(name, 1)
     armor = 15 * sum(ab.attacke is eng.Metallschild for ab in target.stats.attacken)
-    modifier = (owner.stats.wut + lobby.atkmod - target.stats.reduction - armor
+    modifier = (owner.stats.wut + (lobby.atkmod if calm else 0) - target.stats.reduction - armor
                 - (20 * meadow if off_turn else 0))
     return max(0, base + hits * modifier)
 
@@ -544,6 +587,26 @@ def attack_pressure(lobby, unit, enemy, meadow):
             if eng.Schnell in keywords and eng.nicht_Schnell not in keywords:
                 fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow))
     return repeatable, fast, extras, next_slot
+
+
+def sustained_damage_lost(lobby, caster, target, repeatable):
+    if lobby.atkmod >= 0:
+        return 0
+    # Score the damage the caster can actually replace in its normal slot. A
+    # fixed-damage backup can make Ruhe far less useful than a single hit implies.
+    sustained = [card for card in caster.stats.attacken if remaining(caster, card) is None
+                 and not (keys(card) & {eng.Passiv, eng.Extra})]
+    if not any(card.n_used >= 2 and spell_damage(card.attacke, caster) for card in sustained):
+        return 0
+    normal = max((expected_damage(lobby, caster, card, target, calm=False)
+                  / max((key.value for key in keys(card) if key.category == 1), default=1)
+                  for card in sustained), default=0)
+    # Beyond the next exchange, repeated suppression matters less near lethal
+    # or the turn limit. The regular pressure score already covers one exchange.
+    future_turns = min(3.4, min(caster.stats.leben, target.stats.leben) / 82)
+    if hasattr(eng, 'ability_target_owner'):
+        future_turns = min(future_turns, max(0, (250 - lobby.turntime) / 10 - 1))
+    return max(0, normal - repeatable) * future_turns
 
 
 def position(lobby, pid, snow, meadow):
@@ -575,6 +638,7 @@ def position(lobby, pid, snow, meadow):
             score += 15 + 8 * min(4, len(mage.gy))
     repeatable, fast, extras, next_slot = attack_pressure(lobby, mage, enemy, meadow)
     score += .60 * repeatable + .21 * fast + .33 * extras
+    score -= sustained_damage_lost(lobby, mage, enemy, repeatable)
     if stats.atk_eingesetzt[1] or (stats.atk_eingesetzt[0] and lobby.turntime % 5 < 2
                                    and eng.is_my_turn(lobby, mage)):
         # A normal ability used in reaction can spend the upcoming own-turn slot.
@@ -609,9 +673,8 @@ def evaluate(lobby, pid):
         if lobby.winner == 'Tie':
             return 0
         return (10000 - lobby.turntime) * (1 if lobby.winner == lobby.clients[pid].spieler.name else -1)
-    cards = [card.attacke for player in (0, 1) for unit in side(lobby, player) for card in unit.stats.attacken]
-    snow = sum(card is eng.Schneesturm for card in cards)
-    meadow = sum(card is eng.Grüne_Wiese for card in cards)
+    snow = count_passive(lobby, eng.Schneesturm)
+    meadow = count_passive(lobby, eng.Grüne_Wiese)
     return position(lobby, pid, snow, meadow) - position(lobby, 1 - pid, snow, meadow)
 
 

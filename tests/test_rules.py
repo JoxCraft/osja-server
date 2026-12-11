@@ -30,7 +30,7 @@ def game(module):
 
 class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
-        self.assertGreaterEqual(len(completed_bot.BUILDS), 5)
+        self.assertGreaterEqual(len(completed_bot.BUILDS), 12)
         self.assertEqual(len(set(completed_bot.BUILDS)), len(completed_bot.BUILDS))
         for module, bot in ((eng, practice_bot), (ext, completed_bot)):
             for base, skirmishes in bot.BUILDS:
@@ -39,12 +39,28 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(set(skirmishes)), 3 if 'Immer_vorbereitet' in base else 0)
                     self.assertTrue(all(getattr(module, key).type == 0 for key in base))
                     self.assertTrue(all(getattr(module, key).type == 1 for key in skirmishes))
+                    self.assertNotIn('Doppelter_Spott', skirmishes)
                     pick = bot.new_loadout({'base': base, 'skirmishes': skirmishes})
                     self.assertNotEqual((tuple(pick['base']), tuple(pick['skirmishes'])), (base, skirmishes))
                     if module is eng:
                         self.assertNotIn('Schnell_Atk', pick['base'])
         self.assertIn('Schnell_Atk', completed_bot.new_loadout()['base'])
         self.assertIn('Finales_Ritual', practice_bot.new_loadout()['base'])
+
+    def test_practice_rotation_exhausts_the_roster_before_repeating(self):
+        for bot in (practice_bot, completed_bot):
+            size = len(bot.BUILDS) - (bot is practice_bot)
+            pick = None
+            last = None
+            for _ in range(2):
+                rotation = set()
+                for _ in range(size):
+                    pick = bot.new_loadout(pick)
+                    loadout = tuple(pick['base'] + pick['skirmishes'])
+                    self.assertNotIn(loadout, rotation)
+                    self.assertNotEqual(loadout, last)
+                    rotation.add(loadout)
+                    last = loadout
 
     async def test_practice_uses_a_private_bot_loadout_and_normal_setup(self):
         for module, bot, mode in ((eng, practice_bot, 'original'), (ext, completed_bot, 'completed')):
@@ -219,6 +235,43 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         await ext.passen(duel)
         self.assertEqual((duel.turntime, duel.priority), (3, 1))
         self.assertTrue(completed_bot.can_play(duel, bot, stab))
+
+    async def test_schneeritual_carries_verrat_to_the_opposing_turn(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        human.stop_end = human.stop_start = bot.stop_end = bot.stop_start = True
+        human.stats.leben = 300
+        human.stats.attacken = [ext.AttackeBesitz(ext.Schwertschlag)]
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schneesturm, ext.Metallschild,
+                                                         ext.Verrat, ext.Finales_Ritual)))
+        self.assertIsNone(await completed_bot.choose_move(duel))
+        while duel.turntime < 11:
+            await ext.passen(duel)
+        self.assertEqual((duel.turntime, duel.priority), (11, 1))
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual(move.slot, 2)
+        await completed_bot.apply(duel, move)
+        self.assertEqual((bot.stats.leben, human.stats.leben), (500, 210))
+
+    async def test_tempo_calm_values_the_second_stack_against_recurring_verrat(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority, duel.atkmod, duel.healmod = 17, 1, -30, -30
+        human.stop_end = human.stop_start = human.stop_react = True
+        bot.stop_end = bot.stop_start = bot.stop_react = True
+        human.stats.leben, bot.stats.leben = 470, 365
+        calm = ext.AttackeBesitz(ext.Ruhe, n_used=1, last_used=7)
+        bot.stats.attacken = [calm, ext.AttackeBesitz(ext.Zweite_Chance), ext.AttackeBesitz(ext.Sicherer_Schlag),
+                             ext.AttackeBesitz(ext.Über_dem_Horizont)]
+        human.stats.attacken = [ext.AttackeBesitz(ext.Sicherer_Schlag, n_used=4, last_used=12)]
+        bot.atk_known = human.stats.attacken[:]
+        self.assertEqual((await completed_bot.choose_move(duel)).slot, 2)
+        human.stats.attacken = [ext.AttackeBesitz(ext.Verrat, n_used=4, last_used=12)]
+        bot.atk_known = human.stats.attacken[:]
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual(move.slot, 0)
+        await completed_bot.apply(duel, move)
+        await ext.passen(duel)
+        self.assertEqual((duel.atkmod, calm.n_used), (-60, 2))
 
     async def test_bot_skips_equalization_when_the_same_finisher_is_already_lethal(self):
         duel, human, bot = game(ext)

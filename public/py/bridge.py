@@ -350,14 +350,16 @@ def snapshot(viewer=0):
 async def start(names, selected_mode='completed', is_practice=False):
     global game,picks,payments,messages,mode,practice,rematches
     install_monster_artwork(eng)
-    previous_bot_loadout = picks.get(1) if practice else None
+    previous_bot_loadout = picks.get(1) if practice and selected_mode == mode else None
     picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
     game=eng.Lobby('osja',clients=[eng.Client(Client(i),eng.Spieler(i,str(name))) for i,name in enumerate(names)])
     for cl in game.clients:
         cl.spieler.stop_react=True
     random.seed()
     if practice:
-        await dispatch(1, 'pick', practice_bot.new_loadout(previous_bot_loadout))
+        bot_loadout = practice_bot.new_loadout(previous_bot_loadout)
+        await dispatch(1, 'pick', bot_loadout)
+        picks[1]['practice_rotation'] = bot_loadout['practice_rotation']
     announce('Both duelists are here. Choose your abilities in secret.')
     return True
 
