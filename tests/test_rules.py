@@ -188,6 +188,32 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(human.stats.leben, 410)
         self.assertEqual(machine.stats.atk_eingesetzt, (True, False))
 
+    async def test_bot_uses_both_snow_triggers_and_keeps_its_next_main(self):
+        duel, human, machine = game(ext)
+        duel.turntime, duel.priority = 11, 1
+        for player in (human, machine):
+            player.stop_start = player.stop_end = player.stop_react = True
+        human.stats.attacken = [ext.AttackeBesitz(ext.Grüne_Wiese)]
+        machine.atk_known = human.stats.attacken[:]
+        machine.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schneller, ext.Sicherer_Schlag, ext.Schneesturm)))
+        for expected_slot in (0, 1):
+            move = await completed_bot.choose_move(duel)
+            self.assertEqual(move.slot, expected_slot)
+            await completed_bot.apply(duel, move)
+            await ext.passen(duel)
+        self.assertEqual((machine.stats.leben, human.stats.leben), (500, 390))
+        while duel.turntime < 17:
+            await ext.passen(duel)
+        self.assertTrue(completed_bot.can_play(duel, machine, machine.stats.attacken[1]))
+
+    def test_schneller_skips_a_spell_that_cannot_be_used_before_the_grant_expires(self):
+        duel, _, machine = game(ext)
+        duel.turntime, duel.priority = 11, 1
+        machine.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schneller, ext.Sicherer_Schlag)))
+        machine.stats.attacken[1].last_used = 20
+        self.assertTrue(completed_bot.can_play(duel, machine, machine.stats.attacken[0]))
+        self.assertEqual(list(completed_bot.moves(duel)), [None])
+
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
         self.assertGreaterEqual(len(completed_bot.BUILDS), 12)
         self.assertEqual(len(set(completed_bot.BUILDS)), len(completed_bot.BUILDS))
