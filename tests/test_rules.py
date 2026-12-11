@@ -44,8 +44,18 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
                     self.assertNotEqual((tuple(pick['base']), tuple(pick['skirmishes'])), (base, skirmishes))
                     if module is eng:
                         self.assertNotIn('Schnell_Atk', pick['base'])
-        self.assertIn('Schnell_Atk', completed_bot.new_loadout()['base'])
-        self.assertIn('Finales_Ritual', practice_bot.new_loadout()['base'])
+
+    def test_opening_loadout_is_drawn_from_the_whole_ruleset_roster(self):
+        for bot in (practice_bot, completed_bot):
+            roster = tuple(build for build in bot.BUILDS
+                           if bot is completed_bot or 'Schnell_Atk' not in build[0])
+            with patch.object(bot.random.SystemRandom, 'choice', side_effect=lambda pool: pool[0]) as choice:
+                first = bot.new_loadout()
+            choice.assert_called_once_with(roster)
+            with patch.object(bot.random.SystemRandom, 'choice', side_effect=lambda pool: pool[-1]):
+                last = bot.new_loadout()
+            self.assertEqual((tuple(first['base']), tuple(first['skirmishes'])), roster[0])
+            self.assertEqual((tuple(last['base']), tuple(last['skirmishes'])), roster[-1])
 
     def test_practice_rotation_exhausts_the_roster_before_repeating(self):
         for bot in (practice_bot, completed_bot):
