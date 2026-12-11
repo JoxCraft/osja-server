@@ -41,9 +41,8 @@ BUILDS = (
      ('Sandsturm', 'Heilung2', 'Einen_Schritt_voraus')),
     (('Zweite_Chance', 'Verführerisches_Angebot', 'Letzter_Wille', 'Wut', 'Messerwürfe', 'Feurige_Waffen'), ()),
     (('Gleichheit', 'Sicherer_Schlag', 'Wachsames_Auge', 'Spiegelschild'), ()),
-    (('Sicherer_Schlag', 'Schneller', 'Zweite_Chance', 'Immer_vorbereitet'),
-     ('Einen_Schritt_voraus', 'Ruhe', 'Wieder_normal')),
     # Snow supports either a stored finisher or off-turn Extra pressure.
+    (('Sicherer_Schlag', 'Schneller', 'Schneesturm', 'Metallschild'), ()),
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
     (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
 )
@@ -302,8 +301,14 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
                         target_pid != pid or eng.Passiv in card_keys or eng.nicht_Schnell in card_keys
                         or eng.Schnell in card_keys):
                     continue
-                if name == 'Schneller' and spell_damage(card.attacke, owner) and card.attacke.name not in FIXED_DAMAGE:
-                    continue
+                if name == 'Schneller':
+                    if spell_damage(card.attacke, owner) and card.attacke.name not in FIXED_DAMAGE:
+                        continue
+                    # The grant expires at the turn boundary. Check whether
+                    # the recipient can use the card during this turn.
+                    accelerated = replace(card, x_keywords=[*card.x_keywords, eng.Schnell, eng.kein_Schaden])
+                    if not can_play(lobby, owner, accelerated):
+                        continue
                 if name == 'Wieder normal' and not live_passive(owner, card):
                     continue
                 if name == 'Wieder normal' and target_pid == pid and card.attacke not in (eng.Schneesturm, eng.Grüne_Wiese):
