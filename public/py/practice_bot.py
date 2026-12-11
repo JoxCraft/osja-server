@@ -97,6 +97,7 @@ def new_loadout(previous=None):
     # Original can leave a Fast Extra playable indefinitely in the off-turn
     # overlap. Keep the Schnell/Messerstich package in Completed practice.
     roster = BUILDS if completed else tuple(build for build in BUILDS if 'Schnell_Atk' not in build[0])
+    unseen = roster
     rotation = []
     if previous:
         last = tuple(previous.get('base', ())) + tuple(previous.get('skirmishes', ()))
@@ -107,10 +108,7 @@ def new_loadout(previous=None):
         if not unseen:
             unseen = [build for build in roster if build[0] + build[1] != last]
             rotation = []
-        base, skirmishes = random.SystemRandom().choice(unseen)
-    else:
-        opener = 'Schnell_Atk' if completed else 'Finales_Ritual'
-        base, skirmishes = next(build for build in roster if opener in build[0])
+    base, skirmishes = random.SystemRandom().choice(unseen)
     rotation.append(base + skirmishes)
     return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True),
                 practice_rotation=[list(loadout) for loadout in rotation])
