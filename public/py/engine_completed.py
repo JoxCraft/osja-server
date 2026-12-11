@@ -722,6 +722,8 @@ async def cst_rnd_secrt(lobby: Lobby, target: Spieler | Monster):
 
 
 async def dmg(lobby: Lobby, target: Spieler | Monster, damg: int, owner: Spieler | Monster, veränderbar: bool = True):
+    if not target_present(lobby, target):
+        return
     before_dmg = []
     after_dmg = []
     iceblock: Geheimnis | None = None
@@ -844,8 +846,14 @@ async def attacke_einsetzen(lobby: Lobby, owner: Spieler | Monster, attacke: Att
             await lobby.clients[id].client.message("Attacke nicht einsetzbar – kein Priority")
 
 
+def target_present(lobby: Lobby, target: Spieler | Monster):
+    return not target.is_monster or any(
+        monster is target for monster in lobby.clients[target.spieler_id].spieler.monster
+    )
+
+
 def other_spott(lobby: Lobby, target: Spieler | Monster):
-    if target.stats.spott:
+    if not target_present(lobby, target) or target.stats.spott:
         return target
     else:
         if target.is_monster:
@@ -898,6 +906,8 @@ def real_damage_calc(lobby: Lobby, damage: int, attacke: AttackeEingesetzt, targ
 
 async def damage(lobby: Lobby, damage: int, attacke: AttackeEingesetzt, anzahl: int = 1):
     target = attacke.t_1
+    if not target_present(lobby, target):
+        return
     target = other_spott(lobby, target)
     damage = real_damage_calc(lobby, damage, attacke, target, anzahl)
     await dmg(lobby, target, damage, attacke.owner)
@@ -947,7 +957,12 @@ async def check_monster(lobby: Lobby, monster: Monster):
     owner = lobby.clients[monster.spieler_id].spieler
     zyklus = False
     if monster.stats.leben <= 0:
-        owner.monster.remove(monster)
+        for index, current in enumerate(owner.monster):
+            if current is monster:
+                owner.monster.pop(index)
+                break
+        else:
+            return
         if not monster.stats.spott:
             if any(ab.attacke.name == Zyklus_des_Lebens.name for ab in owner.stats.attacken):
                 if len(owner.gy) > 0:
@@ -1260,7 +1275,8 @@ async def attacken_ausführen(lobby: Lobby):
                         case "Messerwürfe":
                             await damage(lobby, 20, atk, 4)
                         case "Opfer":
-                            if atk.t_1.is_monster and atk.t_1.spieler_id == atk.owner.spieler_id:
+                            if (atk.t_1.is_monster and atk.t_1.spieler_id == atk.owner.spieler_id
+                                    and target_present(lobby, atk.t_1)):
                                 leben = atk.t_1.stats.leben
                                 sp = lobby.clients[atk.owner.spieler_id].spieler
                                 erhalte_leben(sp, leben)

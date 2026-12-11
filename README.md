@@ -59,7 +59,9 @@ This requires a ChatGPT desktop account with [Site tools](https://help.openai.co
 
 ## Practice against the bot
 
-Select **Play vs. bot** and choose your own loadout and opening bid. The opponent draws a random opening loadout from the selected ruleset, then cycles through the rest of that roster on rematches before repeating. Completed practice has 14 loadouts, including Tempo Ruhe, Gelbe Karte, Spam, Secrets, Spiegelschild, and a Zyklus des Lebens revival build. It searches the stack for replies, plans around attack slots, and uses public information to estimate unrevealed abilities and secrets. Practice runs in your browser and does not require an online room or ChatGPT.
+Select **Play vs. bot** and choose your loadout and opening bid. Completed practice starts with 17 curated loadouts, including Extra spam, Gelbe Karte, revival, summons, and multi-hit damage. The bot samples a random opening loadout on a fresh profile and rotates loadouts on rematches. It searches actual game positions for replies, including passing to keep an attack slot open, and uses revealed cards to estimate what the opponent can play next.
+
+The bot weighs the HP cost of a bid against the estimated value of going first. It learns from revealed bids, abilities, and match results to adjust its bids and try variants of its own loadouts. Practice and its history stay in this browser, with separate histories for Original and Completed.
 
 ## Original and Completed rules
 

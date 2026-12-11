@@ -561,12 +561,12 @@ async function loadEngine(selectedMode='completed'){
   S.engineReady=false;
   enginePromise=(async()=>{
     if(!py){await loadScript('https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js');py=await window.loadPyodide({indexURL:'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/'});}
-    const [engine,bridge,practiceBot]=await Promise.all([fetch('/py/'+(selectedMode==='original'?'engine.py':'engine_completed.py')).then(r=>r.text()),fetch('/py/bridge.py').then(r=>r.text()),fetch('/py/practice_bot.py').then(r=>r.text())]);
+    const [engine,bridge,practiceBot,practiceLearning]=await Promise.all([fetch('/py/'+(selectedMode==='original'?'engine.py':'engine_completed.py')).then(r=>r.text()),fetch('/py/bridge.py').then(r=>r.text()),fetch('/py/practice_bot.py').then(r=>r.text()),fetch('/py/practice_learning.py').then(r=>r.text())]);
     try{py.FS.mkdir('/osja');}catch{}
     // Record exact Schneesturm HP loss for presentation, without changing damage rules or source files.
     const visualEngine=engine.replace(/^(\s*)(atk\.owner\.stats|lobby\.clients\[atk\.owner\.spieler_id - 1\]\.spieler\.stats)\.leben -= stürme \* 10$/gm,(_,indent,stats)=>indent+stats+'.leben -= stürme * 10\n'+indent+stats+".visual_snow_health_lost = getattr("+stats+", 'visual_snow_health_lost', 0) + stürme * 10");
-    py.FS.writeFile('/osja/engine.py',visualEngine);py.FS.writeFile('/osja/bridge.py',bridge);py.FS.writeFile('/osja/practice_bot.py',practiceBot);
-    await py.runPythonAsync("import sys, json, importlib\nif '/osja' not in sys.path: sys.path.insert(0, '/osja')\nsys.modules.pop('engine', None)\nsys.modules.pop('bridge', None)\nsys.modules.pop('practice_bot', None)\nimportlib.invalidate_caches()\nimport bridge");
+    py.FS.writeFile('/osja/engine.py',visualEngine);py.FS.writeFile('/osja/bridge.py',bridge);py.FS.writeFile('/osja/practice_bot.py',practiceBot);py.FS.writeFile('/osja/practice_learning.py',practiceLearning);
+    await py.runPythonAsync("import sys, json, importlib\nif '/osja' not in sys.path: sys.path.insert(0, '/osja')\nsys.modules.pop('engine', None)\nsys.modules.pop('bridge', None)\nsys.modules.pop('practice_bot', None)\nsys.modules.pop('practice_learning', None)\nimportlib.invalidate_caches()\nimport bridge");
     loadedMode=selectedMode;S.engineReady=true;
   })();
   try{await enginePromise;}finally{enginePromise=null;}
@@ -675,11 +675,21 @@ async function saveCheckpoint(){
   const graph=await pyCall('checkpoint');
   try{sessionStorage.setItem('osja-checkpoint',JSON.stringify({room:S.session.room,guest:S.guest,graph}));}catch{toast('This browser could not save a reconnect checkpoint. Keep the host tab open.');}
 }
+function practiceMemoryKey(mode){return 'osja-practice-memory-v1:'+mode;}
+function readPracticeMemory(mode){
+  try{return JSON.parse(localStorage.getItem(practiceMemoryKey(mode))||'null');}catch{return null;}
+}
+async function savePracticeMemory(){
+  const profile=await pyCall('practice_memory');
+  if(profile)try{localStorage.setItem(practiceMemoryKey(S.mode),JSON.stringify(profile));}catch{}
+}
 async function executeHost(pid,action,data={}){
   if(S.isOnline&&S.gameStarted&&!S.onlinePeer&&!['flags','resign'].includes(action))throw new Error('Wait for your opponent to reconnect.');
   S.busy=true;if(S.state)renderState(S.state);
   const saved=await pyCall('checkpoint');
-  try{await pyCall('dispatch',{pid,action,data});await syncState();await saveCheckpoint();playSound('play');}
+  try{await pyCall('dispatch',{pid,action,data});await syncState();await saveCheckpoint();
+    if(S.state?.practice&&(action==='bid'||S.state.phase===3))await savePracticeMemory();
+    playSound('play');}
   catch(e){await pyCall('restore',saved);await syncState();throw e;}
   finally{S.busy=false;if(S.state)renderState(S.state);}
 }
@@ -721,7 +731,7 @@ async function startPractice(selectedMode='completed'){
   setConnection('Preparing practice');
   try{
     await loadEngine(selectedMode);
-    await pyCall('start',{names:[S.name,S.name==='The Wanderer'?'The Challenger':'The Wanderer'],selected_mode:selectedMode,is_practice:true});
+    await pyCall('start',{names:[S.name,S.name==='The Wanderer'?'The Challenger':'The Wanderer'],selected_mode:selectedMode,is_practice:true,practice_profile:readPracticeMemory(selectedMode)});
     S.busy=false;closeModal();showView('arena');setConnection('Practice arena');await syncState();
   }catch(e){setConnection('Runtime unavailable',true);toast(cleanError(e));}
   finally{S.busy=false;button.disabled=false;}
