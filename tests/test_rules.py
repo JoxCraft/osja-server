@@ -90,6 +90,7 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(variants), 1)
         self.assertEqual(variants[0][0], base)
         self.assertIn('Grüne_Karte', variants[0][1])
+        self.assertIn('Sandsturm', variants[0][1])
         self.assertIn('Heilung2', variants[0][1])
         self.assertEqual(len(set(variants[0][1])), 3)
 
@@ -148,6 +149,44 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         await completed_bot.apply(duel, move)
         await ext.passen(duel)
         self.assertEqual((bot.stats.leben, bot.stats.atk_eingesetzt), (130, (True, False)))
+
+    async def test_bot_uses_an_old_slot_to_remove_an_animal_before_it_attacks(self):
+        duel, human, machine = game(ext)
+        duel.turntime, duel.priority = 11, 1
+        machine.stats.leben = 220
+        for player in (human, machine):
+            player.stop_start = player.stop_end = player.stop_react = True
+        human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Freund_der_Tiere, ext.Grüne_Wiese)))
+        machine.atk_known = human.stats.attacken[:]
+        machine.stats.attacken = list(map(ext.AttackeBesitz, (ext.Verrat, ext.Sicherer_Schlag)))
+        for _ in range(2):
+            ext.monster(duel, human, 50, 50)
+            human.monster[-1].stats.atk_eingesetzt = (False, False)
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual((move.slot, move.first), (0, (0, 1)))
+        await completed_bot.apply(duel, move)
+        await ext.passen(duel)
+        self.assertEqual(len(human.monster), 1)
+        self.assertEqual(machine.stats.atk_eingesetzt, (True, False))
+
+    async def test_bot_accelerates_fixed_damage_without_spending_its_upcoming_slot(self):
+        duel, human, machine = game(ext)
+        duel.turntime, duel.priority = 11, 1
+        for player in (human, machine):
+            player.stop_start = player.stop_end = player.stop_react = True
+        human.stats.attacken = [ext.AttackeBesitz(ext.Grüne_Wiese)]
+        machine.atk_known = human.stats.attacken[:]
+        machine.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schneller, ext.Sicherer_Schlag)))
+        grant = await completed_bot.choose_move(duel)
+        self.assertEqual((grant.slot, grant.ability_slot), (0, 1))
+        await completed_bot.apply(duel, grant)
+        await ext.passen(duel)
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual((move.slot, move.first), (1, (0, 0)))
+        await completed_bot.apply(duel, move)
+        await ext.passen(duel)
+        self.assertEqual(human.stats.leben, 410)
+        self.assertEqual(machine.stats.atk_eingesetzt, (True, False))
 
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
         self.assertGreaterEqual(len(completed_bot.BUILDS), 12)
