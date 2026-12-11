@@ -347,17 +347,20 @@ def snapshot(viewer=0):
                     keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
                for i,a in enumerate(game.stack.attacken) for name,text in [effect_copy(a.attacke)]])
 
-async def start(names, selected_mode='completed', is_practice=False):
+async def start(names, selected_mode='completed', is_practice=False, practice_profile=None):
     global game,picks,payments,messages,mode,practice,rematches
     install_monster_artwork(eng)
     previous_bot_loadout = picks.get(1) if practice and selected_mode == mode else None
+    if previous_bot_loadout is not None and practice_profile is None:
+        practice_profile = getattr(game, 'practice_profile', None)
     picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
     game=eng.Lobby('osja',clients=[eng.Client(Client(i),eng.Spieler(i,str(name))) for i,name in enumerate(names)])
     for cl in game.clients:
         cl.spieler.stop_react=True
     random.seed()
     if practice:
-        bot_loadout = practice_bot.new_loadout(previous_bot_loadout)
+        game.practice_profile = practice_bot.learning.profile_from(practice_profile, practice_bot.CATALOG)
+        bot_loadout = practice_bot.new_loadout(previous_bot_loadout, game.practice_profile)
         await dispatch(1, 'pick', bot_loadout)
         picks[1]['practice_rotation'] = bot_loadout['practice_rotation']
     announce('Both duelists are here. Choose your abilities in secret.')
@@ -391,14 +394,17 @@ async def dispatch(pid,action,data=None):
             eng.atk_entschieden(game,game.clients[0],lists[0],game.clients[1],lists[1])
             announce('Loadouts locked. Bid health to decide who goes first.')
             if practice:
-                await dispatch(1, 'bid', {'amount': practice_bot.bid(game.clients[1].spieler)})
+                await dispatch(1, 'bid', {'amount': await practice_bot.bid(game)})
     elif action=='bid':
         if game.phase!=1 or pid in payments: raise ValueError('Your bid is already locked.')
         amount=max(0,int(data.get('amount',0)));amount=amount//5*5
         payments[pid]=amount
         if len(payments)==2:
+            observed_bid = min(payments[0], game.clients[0].spieler.stats.leben - 200)
             announce('Health bids revealed: '+', '.join(game.clients[p].spieler.name+' '+str(min(payments[p],game.clients[p].spieler.stats.leben-200)) for p in (0,1))+'.')
             await eng.leben_zahlen(game,game.clients[0],payments[0],game.clients[1],payments[1])
+            if practice and hasattr(game, 'practice_profile'):
+                practice_bot.learning.record_bid(game.practice_profile, observed_bid)
     elif action=='flags':
         player.stop_start=bool(data.get('start'));player.stop_end=bool(data.get('end'));player.stop_react=bool(data.get('react'))
     elif action=='pass':
@@ -449,6 +455,12 @@ async def dispatch(pid,action,data=None):
         if practice: rematches.add(1-pid)
         if len(rematches)==2: await start([c.spieler.name for c in game.clients],mode,practice)
     else: raise ValueError('Unknown action')
+    if practice and game.phase == 3 and len(payments) == 2 and not getattr(game, 'practice_scored', False):
+        if hasattr(game, 'practice_profile'):
+            own = picks[1]['base'] + picks[1]['skirmishes']
+            result = .5 if game.winner == 'Tie' else float(game.winner == game.clients[1].spieler.name)
+            practice_bot.learning.record_match(game.practice_profile, own, practice_bot.revealed_cards(game, 1), result)
+        game.practice_scored = True
     return True
 
 # Whitelisted JSON object graph. Preserves references and identity-sensitive
@@ -515,5 +527,6 @@ async def call(method,args):
     elif method=='snapshot': result=snapshot(**args)
     elif method=='checkpoint': result=checkpoint()
     elif method=='restore': result=restore(args)
+    elif method=='practice_memory': result=getattr(game, 'practice_profile', None) if practice else None
     else: raise ValueError('Unknown bridge method')
     return json.dumps(result,ensure_ascii=False)

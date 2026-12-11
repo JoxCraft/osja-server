@@ -262,6 +262,34 @@ async def completed_split_strike(lobby, atk):
 aoe_damage = "        damage = real_damage_calc(lobby, damage, attacke, mon)\n        await dmg(lobby, mon, damage, attacke.owner)"
 assert completed.count(aoe_damage) == 1
 completed = completed.replace(aoe_damage, "        monster_damage = real_damage_calc(lobby, damage, attacke, mon)\n        await dmg(lobby, mon, monster_damage, attacke.owner)", 1)
+# Opfer and lethal damage can remove a monster while another effect targets it.
+redirect = 'def other_spott(lobby: Lobby, target: Spieler | Monster):\n    if target.stats.spott:'
+assert redirect in completed
+completed = completed.replace(redirect, '''def target_present(lobby: Lobby, target: Spieler | Monster):
+    return not target.is_monster or any(
+        monster is target for monster in lobby.clients[target.spieler_id].spieler.monster
+    )
+
+
+def other_spott(lobby: Lobby, target: Spieler | Monster):
+    if not target_present(lobby, target) or target.stats.spott:''', 1)
+damage_body = '    before_dmg = []\n    after_dmg = []'
+assert damage_body in completed
+completed = completed.replace(damage_body, '    if not target_present(lobby, target):\n        return\n' + damage_body, 1)
+direct_damage = '    target = attacke.t_1\n    target = other_spott(lobby, target)'
+assert direct_damage in completed
+completed = completed.replace(direct_damage, '    target = attacke.t_1\n    if not target_present(lobby, target):\n        return\n    target = other_spott(lobby, target)', 1)
+death = '        owner.monster.remove(monster)'
+assert death in completed
+completed = completed.replace(death, '''        for index, current in enumerate(owner.monster):
+            if current is monster:
+                owner.monster.pop(index)
+                break
+        else:
+            return''', 1)
+sacrifice = 'if atk.t_1.is_monster and atk.t_1.spieler_id == atk.owner.spieler_id:'
+assert sacrifice in completed
+completed = completed.replace(sacrifice, 'if (atk.t_1.is_monster and atk.t_1.spieler_id == atk.owner.spieler_id\n                                    and target_present(lobby, atk.t_1)):', 1)
 (root / 'public/py/engine_completed.py').write_text(completed)
 spec = importlib.util.spec_from_file_location('engine_completed',root / 'public/py/engine_completed.py')
 eng = importlib.util.module_from_spec(spec); sys.modules[spec.name] = eng; spec.loader.exec_module(eng)

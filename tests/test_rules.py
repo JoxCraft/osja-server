@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'public/py'))
 def load(name,path):
     spec=importlib.util.spec_from_file_location(name,path)
     module=importlib.util.module_from_spec(spec);sys.modules[name]=module;spec.loader.exec_module(module)
@@ -44,8 +45,110 @@ class AreaDamageRegression(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(b.stats.leben, 500 - expected)
                 self.assertEqual([mon.stats.leben for mon in b.monster], [150 - expected] * 2)
 
+    async def test_attack_fizzles_when_its_tree_is_sacrificed_in_response(self):
+        duel, attacker, defender = game(ext)
+        ext.monster(duel, defender, 0, 150)
+        ext.monster(duel, defender, 0, 50, True)
+        tree, wall = defender.monster
+        attacker.stop_react = defender.stop_react = True
+        strike = ext.AttackeBesitz(ext.Schwertschlag)
+        sacrifice = ext.AttackeBesitz(ext.Opfer, x_keywords=[ext.Schnell])
+        attacker.stats.attacken, defender.stats.attacken = [strike], [sacrifice]
+        attacker.stats.dmgmod = 30
+        await ext.attacke_einsetzen(duel, attacker, strike, t_1=tree)
+        await ext.attacke_einsetzen(duel, defender, sacrifice, t_1=tree)
+        await ext.passen(duel)
+        self.assertEqual(defender.monster, [wall])
+        self.assertEqual(defender.gy, [tree])
+        self.assertEqual((defender.stats.leben, wall.stats.leben, attacker.stats.dmgmod), (650, 200, 30))
+
 
 class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
+    def test_prepared_multihit_damage_counts_for_the_next_slot_only(self):
+        duel, actor, enemy = game(ext)
+        actor.stats.dmgmod = 20
+        actor.stats.attacken = list(map(ext.AttackeBesitz, (ext.Messerwürfe, ext.Messerstich)))
+        self.assertEqual(completed_bot.expected_damage(duel, actor, actor.stats.attacken[0], enemy), 160)
+        self.assertEqual(completed_bot.attack_pressure(duel, actor, enemy, 0), (80, 0, 20, 160))
+
+    def test_bid_values_ties_and_learns_a_repeated_thirty_bid(self):
+        from random import Random
+        learner = completed_bot.learning
+        self.assertEqual(learner.bid_payoffs(35, {30: 1}, 70)[30], 5)
+        self.assertEqual(learner.bid_payoffs(35, {30: 1}, 70)[35], 35)
+        self.assertEqual(learner.bid_payoffs(35, {30: 1}, 20)[0], 0)
+        rng = Random(347)
+        choices = [learner.choose_bid(70, 200, 200, [30] * 12, rng) for _ in range(100)]
+        self.assertGreater(choices.count(35), 70)
+        self.assertGreater(len(set(choices)), 1)
+
+    def test_learned_variants_keep_a_core_and_use_a_revealed_flex_card(self):
+        base = ('Gelbe_Karte', 'Sicherer_Schlag', 'Zweite_Chance', 'Immer_vorbereitet')
+        skirmishes = ('Grüne_Karte', 'Sandsturm', 'Einen_Schritt_voraus')
+        history = [{'own': [], 'seen': ['Heilung2'], 'result': 0}] * 2
+        variants = completed_bot.learning.learned_variants(((base, skirmishes),), history)
+        self.assertEqual(len(variants), 1)
+        self.assertEqual(variants[0][0], base)
+        self.assertIn('Grüne_Karte', variants[0][1])
+        self.assertIn('Heilung2', variants[0][1])
+        self.assertEqual(len(set(variants[0][1])), 3)
+
+    async def test_practice_history_records_only_public_cards_and_survives_a_rematch(self):
+        with patch.object(bridge, 'eng', ext), patch.object(bridge, 'practice_bot', completed_bot):
+            await bridge.start(['Alpha', 'Wanderer'], 'completed', True, {'bids': [20]})
+            await bridge.dispatch(0, 'pick', {'base': ['Schwertschlag', 'Messerstich', 'Heilung', 'Konter']})
+            self.assertEqual(bridge.game.practice_profile['bids'], [20])
+            await bridge.dispatch(0, 'bid', {'amount': 30})
+            self.assertEqual(bridge.game.practice_profile['bids'], [20, 30])
+            human, bot = (client.spieler for client in bridge.game.clients)
+            bot.atk_known.append(human.stats.attacken[0])
+            await bridge.dispatch(0, 'resign')
+            self.assertEqual(bridge.game.practice_profile['matches'][0]['seen'], ['Schwertschlag'])
+            await bridge.dispatch(0, 'rematch')
+            self.assertEqual(bridge.game.practice_profile['bids'], [20, 30])
+            self.assertEqual(len(bridge.game.practice_profile['matches']), 1)
+
+    async def test_spam_gets_an_extra_cast_without_spending_its_normal_slot(self):
+        duel, _, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Grüne_Karte, ext.Langsam_aber_sicher)))
+        move = next(move for move in completed_bot.moves(duel) if move is not None and move.slot == 0)
+        await completed_bot.apply(duel, move)
+        self.assertEqual((bot.stats.n_attacken, bot.stats.atk_eingesetzt), (1, (False, False)))
+        self.assertEqual(duel.n_gelbe_Karte, 0)
+
+    async def test_bot_distinguishes_an_idle_tree_from_revealed_sacrifice_fuel(self):
+        for support, expected in ((ext.Heilung, (0, 0)), (ext.Opfer, (0, 1))):
+            with self.subTest(support=support.name):
+                duel, human, machine = game(ext)
+                duel.turntime, duel.priority = 17, 1
+                human.stats.leben = 410
+                for client in duel.clients:
+                    client.spieler.stop_start = client.spieler.stop_end = client.spieler.stop_react = True
+                ext.monster(duel, human, 0, 150)
+                human.stats.attacken = list(map(ext.AttackeBesitz, (support, ext.Langsam_aber_sicher, ext.Ruhe)))
+                machine.atk_known = human.stats.attacken[:]
+                machine.stats.attacken = [ext.AttackeBesitz(ext.Sicherer_Schlag)]
+                self.assertEqual((await completed_bot.choose_move(duel)).first, expected)
+
+    async def test_bot_passes_its_main_phase_to_keep_a_counter_for_a_live_threat(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority, duel.n_gelbe_Karte = 17, 1, 1
+        bot.stats.leben, human.stats.leben = 130, 340
+        human.stop_react = bot.stop_react = True
+        human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Gelbe_Karte, ext.Schwertschlag, ext.Konter)))
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Verrat, ext.Zwei_Wünsche)))
+        bot.atk_known = human.stats.attacken[:]
+        self.assertIsNone(await completed_bot.choose_move(duel))
+        await ext.passen(duel)
+        self.assertEqual((duel.turntime, duel.priority), (22, 0))
+        await ext.attacke_einsetzen(duel, human, human.stats.attacken[0], t_1=bot)
+        move = await completed_bot.choose_move(duel)
+        self.assertEqual((move.slot, move.stack), (1, 0))
+        await completed_bot.apply(duel, move)
+        await ext.passen(duel)
+        self.assertEqual((bot.stats.leben, bot.stats.atk_eingesetzt), (130, (True, False)))
+
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
         self.assertGreaterEqual(len(completed_bot.BUILDS), 12)
         self.assertEqual(len(set(completed_bot.BUILDS)), len(completed_bot.BUILDS))

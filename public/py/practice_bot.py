@@ -4,9 +4,10 @@ import copy
 import random
 import time
 from dataclasses import dataclass, replace
-from itertools import islice
+from itertools import groupby, islice, zip_longest
 
 import engine as eng
+import practice_learning as learning
 
 
 BUILDS = (
@@ -14,30 +15,32 @@ BUILDS = (
     (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet',
       'Verführerisches_Angebot', 'Bitte_extra'),
      ('Ruhe', 'Grüne_Wiese', 'Einen_Schritt_voraus')),
-    (('Sicherer_Schlag', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
-     ('Ruhe', 'Wieder_normal', 'Sandsturm')),
     # Repeatable scaling, Yellow Card and other protected finishers.
     (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
       'Immer_vorbereitet', 'Verführerisches_Angebot'),
-     ('Einen_Schritt_voraus', 'Sandsturm', 'Wieder_normal')),
+     ('Einen_Schritt_voraus', 'Wachsames_Auge2', 'Grüne_Karte')),
     (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
      ('Einen_Schritt_voraus', 'Sandsturm', 'Grüne_Karte')),
-    (('Sicherer_Schlag', 'Gelbe_Karte', 'Zweite_Chance', 'Über_dem_Horizont'), ()),
     (('Sicherer_Schlag', 'Finale', 'Zweite_Chance', 'Immer_vorbereitet'),
      ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Sandsturm')),
     (('Geheime_Mission', 'Sichere_und_geheime_Mission', 'Immer_vorbereitet', 'Über_dem_Horizont'),
      ('Sandsturm', 'Grüne_Wiese', 'Heilung2')),
     # Secrets, revival, and reflect defenses.
     (('Zauberkunststück', 'Prestige', 'Sicherer_Schlag', 'Über_dem_Horizont'), ()),
-    (('Zauberkunststück', 'Sicherer_Schlag', 'Über_dem_Horizont', 'Zweite_Chance',
-      'Verführerisches_Angebot', 'Immer_vorbereitet'),
-     ('Ruhe', 'Gutes_Auge', 'Einen_Schritt_voraus')),
     (('Zyklus_des_Lebens', 'Freund_der_Tiere', 'Heilung', 'Immer_vorbereitet'),
      ('Heilung2', 'Wieder_normal', 'Sandsturm')),
     (('Sicherer_Schlag', 'Spiegelschild', 'Zweite_Chance', 'Immer_vorbereitet'),
      ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Wieder_normal')),
     (('Verrat', 'Metallschild', 'Über_dem_Horizont', 'Immer_vorbereitet'),
      ('Wieder_normal', 'Grüne_Wiese', 'Heilung2')),
+    # Flexible engines, multi-hit damage and tempo disruption.
+    (('Feuerkobold', 'Lebenslehre', 'Sicherer_Schlag', 'Über_dem_Horizont'), ()),
+    (('Waffen_weg', 'Sicherer_Schlag', 'Über_dem_Horizont', 'Immer_vorbereitet'),
+     ('Sandsturm', 'Wieder_normal', 'Einen_Schritt_voraus')),
+    (('Hartes_Training', 'Messerwürfe', 'Messerstich', 'Metallschild'), ()),
+    (('Feurige_Waffen', 'Wut', 'Letzter_Wille', 'Messerstich', 'Verrat', 'Verführerisches_Angebot'), ()),
+    (('Freund_der_Tiere', 'Lebender_Schild', 'Geheime_Mission', 'Heilung'), ()),
+    (('Schwertschlag', 'Konter', 'Vorbereitung', 'Sichere_und_geheime_Mission'), ()),
     # Snow can support ritual burst or pressure during the other turn.
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
     (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
@@ -62,6 +65,8 @@ SECRETS = (50, 37, 45, 37, 36, 36, 85, 32, 60, 110)
 CONSTANTS = {id(value): value for value in vars(eng).values()
              if isinstance(value, (eng.Attacke, eng.Keyword))}
 CONSTANTS[id(UNKNOWN_CARD)] = UNKNOWN_CARD
+CATALOG = {key: card for key, card in vars(eng).items() if isinstance(card, eng.Attacke) and card.type in (0, 1)}
+CARD_KEYS = {(card.name, card.type): key for key, card in CATALOG.items()}
 
 
 def keys(ability):
@@ -92,13 +97,16 @@ def can_play(lobby, owner, ability, engine=eng):
                            not used[0], used != (True, True))
 
 
-def new_loadout(previous=None):
+def new_loadout(previous=None, profile=None):
     completed = hasattr(eng, 'ability_target_owner')
     # Original can leave a Fast Extra playable indefinitely in the off-turn
     # overlap. Keep the Schnell/Messerstich package in Completed practice.
     roster = BUILDS if completed else tuple(build for build in BUILDS if 'Schnell_Atk' not in build[0])
+    history = (profile or {}).get('matches', ())
+    roster += learning.learned_variants(roster, history)
     unseen = roster
     rotation = []
+    last = tuple(history[-1]['own']) if history else ()
     if previous:
         last = tuple(previous.get('base', ())) + tuple(previous.get('skirmishes', ()))
         rotation = [tuple(loadout) for loadout in previous.get('practice_rotation', ())]
@@ -108,19 +116,53 @@ def new_loadout(previous=None):
         if not unseen:
             unseen = [build for build in roster if build[0] + build[1] != last]
             rotation = []
-    base, skirmishes = random.SystemRandom().choice(unseen)
+    elif last:
+        unseen = [build for build in roster if build[0] + build[1] != last]
+    base, skirmishes = learning.choose_loadout(unseen, last, history, random.SystemRandom())
     rotation.append(base + skirmishes)
     return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True),
                 practice_rotation=[list(loadout) for loadout in rotation])
 
 
-def bid(player):
-    names = {card.attacke.name for card in player.stats.attacken}
-    if 'Gelbe Karte' in names:
-        return random.SystemRandom().choice((5, 10, 15, 25))
-    if any(name.startswith('Zauberkunst') for name in names) or 'Schneesturm' in names:
-        return random.SystemRandom().choice((0, 0, 5, 10))
-    return random.SystemRandom().choice((0, 5, 10, 15))
+def public_card_key(card):
+    if card.name.startswith('Zauberkunst'):
+        return 'Zauberkunststück'
+    return CARD_KEYS.get((card.name, card.type))
+
+
+def revealed_cards(lobby, viewer):
+    learner = lobby.clients[viewer].spieler
+    shown = {public_card_key(known.attacke) for known in learner.atk_known}
+    shown.update(public_card_key(play.attacke) for play in lobby.stack.attacken
+                 if play.owner.spieler_id != viewer and play.attacke.type in (0, 1))
+    shown.discard(None)
+    return shown
+
+
+def opening_initiative(player):
+    """Approximate the first main phase in HP units, with a discount for resets."""
+    attacks = [card for card in player.stats.attacken if eng.Passiv not in keys(card)]
+    names = {card.attacke.name for card in attacks}
+    early = max((spell_damage(card.attacke, player) for card in attacks
+                 if eng.Extra not in keys(card) and card.attacke is not eng.Finale), default=0)
+    value = 20 + .49 * early
+    if names & {'Gelbe Karte', 'Freund der Tiere', 'Feuerkobold', 'Hartes Training'}:
+        value += 14
+    if names & {'Konter', 'Zwei Wünsche'}:
+        value -= 9
+    return max(25, min(95, value))
+
+
+async def bid(lobby):
+    opponent, player = (client.spieler for client in lobby.clients)
+    profile = getattr(lobby, 'practice_profile', {})
+    initiative = opening_initiative(player)
+    edge = await opening_edge(lobby)
+    if edge is not None:
+        initiative = .60 * initiative + .40 * max(0, min(130, edge))
+    return learning.choose_bid(initiative, max(0, player.stats.leben - 200),
+                               max(0, opponent.stats.leben - 200), profile.get('bids', ()),
+                               random.SystemRandom())
 
 
 def side(lobby, pid):
@@ -165,6 +207,31 @@ def ability_value(owner, ability):
     return max(hit, 35 if name in ('Gleichheit', 'Ruhe', 'Wieder normal', 'Lebender Baum', 'Wand') else 0)
 
 
+def sacrifice_value(lobby, pid):
+    monsters = character(lobby, pid, 0).monster
+    if not monsters:
+        return 0
+    return max(monster.stats.leben for monster in monsters) * (1 + .25 * min(4, len(monsters) - 1))
+
+
+def ability_impact(lobby, owner, card, target):
+    hit = expected_damage(lobby, owner, card, target)
+    ability = card.attacke
+    if ability is eng.Opfer:
+        return sacrifice_value(lobby, owner.spieler_id)
+    if ability is eng.Freund_der_Tiere:
+        return 72
+    if ability is eng.Feuerkobold:
+        return hit + 23
+    if ability is eng.Lebenslehre and character(lobby, owner.spieler_id, 0).monster:
+        return 86
+    if ability is eng.Über_dem_Horizont:
+        return 94
+    if ability is eng.Zellteilung and character(lobby, owner.spieler_id, 0).monster:
+        return 65
+    return hit
+
+
 def live_passive(owner, card):
     """Whether removing this card can still change any rule in the duel."""
     if card.attacke is UNKNOWN_CARD or eng.Passiv not in keys(card) or card.attacke.name in SETUP_PASSIVES:
@@ -187,7 +254,7 @@ def stack_targets(lobby, pid, ability):
             continue
         if ability.name == 'Einen Schritt voraus' and not eng.is_konter_attacke(entry.attacke):
             continue
-        threat = spell_damage(entry.attacke, entry.owner)
+        threat = ability_impact(lobby, entry.owner, eng.AttackeBesitz(entry.attacke), character(lobby, pid, 0))
         if entry.t_1 is not None and entry.t_1.spieler_id == pid:
             threat += 20
             if threat >= entry.t_1.stats.leben:
@@ -232,6 +299,8 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
                 if forced is not None and (eng.Passiv in card_keys or remaining(owner, card) == 0):
                     continue
                 value = ability_value(owner, card)
+                if name in ('Schnell', 'Schneller', 'Geschwindigkeitstraining', 'Lebenslehre'):
+                    value = max(value, ability_impact(lobby, owner, card, character(lobby, 1 - pid, 0)))
                 if name == 'Wieder normal':
                     if card.attacke is eng.Zweite_Chance:
                         value += 25 * sum(bool(remaining(owner, other)) for other in owner.stats.attacken)
@@ -269,9 +338,12 @@ def character_targets(lobby, pid, ability, second=False):
     taunts = [i for i, unit in enumerate(enemies) if unit.stats.spott]
     if taunts and name not in ('Schuss und Schlag',):
         return [(1 - pid, i) for i in taunts[:5]]
+    known = lobby.clients[pid].spieler.atk_known
+    can_sacrifice = any(card.attacke is eng.Opfer and remaining(enemies[0], card) != 0
+                        and any(card is seen for seen in known) for card in enemies[0].stats.attacken)
     monsters = sorted(range(1, len(enemies)), key=lambda i:
                       sum(ability_value(enemies[i], card) for card in enemies[i].stats.attacken)
-                      - .25 * enemies[i].stats.leben, reverse=True)
+                      + (.65 if can_sacrifice else -.25) * enemies[i].stats.leben, reverse=True)
     return [(1 - pid, i) for i in [0, *monsters[:4]]]
 
 
@@ -304,7 +376,14 @@ def waits_for_later_window(lobby, owner, card):
                 later = expected_damage(lobby, owner, card, enemy, off_turn=True, meadow=meadow)
                 taunted = not enemy.stats.spott and any(monster.stats.spott for monster in enemy.monster)
                 can_finish = hit >= enemy.stats.leben and not taunted and not enemy.stats.spiegelschilder
-                if not can_finish and later + 20 * snow >= hit:
+                targets = (character(lobby, *target) for target in character_targets(lobby, owner.spieler_id, ability)
+                           if target[1] != 0)
+                can_clear = any(not monster.stats.spiegelschilder and not monster.stats.letzte_chancen
+                                and expected_damage(lobby, owner, card, monster) >= monster.stats.leben
+                                and (monster.stats.spott or any(spell_damage(spell.attacke, monster) > 0
+                                                               for spell in monster.stats.attacken))
+                                for monster in targets)
+                if not can_finish and not can_clear and later + 20 * snow >= hit:
                     return True
     if not lobby.reaktion and lobby.turntime % 5 < 2 and mage.stop_end:
         # Both sides still have main/end windows ahead. Keep the same slot and
@@ -373,8 +452,11 @@ def moves(lobby):
                 enemy_yellow = any(any(ab is known for known in seen) and ab.attacke is eng.Gelbe_Karte
                                    and remaining(enemy, ab)
                                    for ab in enemy.stats.attacken)
+                scaling = any(ab.attacke is eng.Langsam_aber_sicher for ab in owner.stats.attacken)
                 if not ((lobby.n_gelbe_Karte == 2 and own_yellow)
-                        or (lobby.n_gelbe_Karte == 1 and enemy_yellow and not own_yellow)):
+                        or (lobby.n_gelbe_Karte == 1 and enemy_yellow and not own_yellow)
+                        or (scaling and (lobby.n_gelbe_Karte != 2 or not enemy_yellow)
+                            and (lobby.n_gelbe_Karte != 1 or not own_yellow))):
                     continue
             t1, ta, ts, t2 = ability.targets
             if ta:
@@ -477,6 +559,10 @@ def clone(lobby):
     # All ability and keyword definitions are immutable. Keeping their identities
     # also preserves the engine's passive and cooldown rules across simulations.
     memo = CONSTANTS.copy()
+    profile = getattr(lobby, 'practice_profile', None)
+    if profile is not None:
+        # Hypothetical moves never write to the session's learned history.
+        memo[id(profile)] = profile
     for client in lobby.clients:
         memo[id(client.client)] = None
     copied = copy.deepcopy(lobby, memo)
@@ -500,15 +586,21 @@ def belief(lobby, pid, rng, sample):
         return sum((2 if eng.Passiv in card.keywords else 5) if (card.name, card.type) in fingerprints
                    else -4 if eng.Passiv in card.keywords else 0 for card in cards)
 
-    pools.sort(key=match_score, reverse=True)
+    history = getattr(lobby, 'practice_profile', {}).get('matches', ())
+    learned = [[CATALOG[key] for key in match['seen'] if key in CATALOG] for match in reversed(history)]
+    candidates = [*learned, *pools]
+    candidates.sort(key=match_score, reverse=True)
     # An unrevealed hand can still attack or counter. Use two ordinary opposing
     # plans, favoring a matching archetype once its active cards appear.
     pressure = (eng.Schwertschlag, eng.Verrat, eng.Messerstich, eng.Heilung, eng.Konter)
     control = (eng.Verrat, eng.Konter, eng.Sicherer_Schlag, eng.Über_dem_Horizont, eng.Sandsturm)
     guesses = [replace(part, type=0) for part in PARTS if (part.name, 0) not in fingerprints] if knows_parts else []
-    pool = pools[0] if match_score(pools[0]) >= 5 else ()
-    if sample and match_score(pools[1]) >= max(5, match_score(pools[0]) - 3):
-        pool = pools[1]
+    pool = candidates[0] if match_score(candidates[0]) >= 5 else ()
+    if sample and pool:
+        alternative = next((cards for cards in candidates if cards != pool
+                            and match_score(cards) >= max(5, match_score(pool) - 3)), None)
+        if alternative:
+            pool = alternative
     skirmishes = any(card.attacke is eng.Immer_vorbereitet for card in own.atk_known)
     for card in (*pool, *(control if sample else pressure)):
         if (eng.Passiv in card.keywords or (card.name, card.type) in fingerprints
@@ -546,7 +638,7 @@ def count_passive(lobby, ability):
                for card in unit.stats.attacken)
 
 
-def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, calm=True):
+def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, calm=True, prepared=True):
     ability = card.attacke
     name = ability.name.removesuffix(' (WIP)')
     keywords = keys(card)
@@ -561,7 +653,8 @@ def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, cal
         return 0
     hits = MULTIHIT.get(name, 1)
     armor = 15 * sum(ab.attacke is eng.Metallschild for ab in target.stats.attacken)
-    modifier = (owner.stats.wut + (lobby.atkmod if calm else 0) - target.stats.reduction - armor
+    modifier = (owner.stats.wut + (owner.stats.dmgmod if prepared else 0)
+                + (lobby.atkmod if calm else 0) - target.stats.reduction - armor
                 - (20 * meadow if off_turn else 0))
     return max(0, base + hits * modifier)
 
@@ -573,17 +666,22 @@ def attack_pressure(lobby, unit, enemy, meadow):
         left = remaining(unit, card)
         if eng.Passiv in keywords or left == 0:
             continue
-        damage = expected_damage(lobby, unit, card, enemy)
+        damage = expected_damage(lobby, unit, card, enemy, prepared=False)
         if eng.Extra in keywords:
             if left is None:
                 extras += damage
             continue
-        next_slot = max(next_slot, damage, .65 * ability_value(unit, card))
+        if unit.stats.dmgmod:
+            prepared = expected_damage(lobby, unit, card, enemy)
+        else:
+            prepared = damage
+        next_slot = max(next_slot, prepared, .65 * ability_value(unit, card))
         if left is None:
             cooldown = max((key.value for key in keywords if key.category == 1), default=1)
             repeatable = max(repeatable, damage / cooldown)
             if eng.Schnell in keywords and eng.nicht_Schnell not in keywords:
-                fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow))
+                fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow,
+                                                 prepared=False))
     return repeatable, fast, extras, next_slot
 
 
@@ -596,7 +694,7 @@ def sustained_damage_lost(lobby, caster, target, repeatable):
                  and not (keys(card) & {eng.Passiv, eng.Extra})]
     if not any(card.n_used >= 2 and spell_damage(card.attacke, caster) for card in sustained):
         return 0
-    normal = max((expected_damage(lobby, caster, card, target, calm=False)
+    normal = max((expected_damage(lobby, caster, card, target, calm=False, prepared=False)
                   / max((key.value for key in keys(card) if key.category == 1), default=1)
                   for card in sustained), default=0)
     # Beyond the next exchange, repeated suppression matters less near lethal
@@ -607,14 +705,47 @@ def sustained_damage_lost(lobby, caster, target, repeatable):
     return max(0, normal - repeatable) * future_turns
 
 
+def counter_reserve(lobby, mage, enemy):
+    """Value a normal slot that can carry into the opponent's next action."""
+    used = mage.stats.atk_eingesetzt
+    own_turn = eng.is_my_turn(lobby, mage)
+    if not mage.stop_react or used[0] or (not own_turn and enemy.stats.atk_eingesetzt[0]):
+        return 0
+    turn = lobby.turntime // 5 + own_turn
+    has_counter = any(card.attacke.name in ('Konter', 'Zwei Wünsche') and remaining(mage, card) != 0
+                      and eng.is_possible(keys(card), turn - card.last_used // 5, card.n_used,
+                                          remaining(mage, card) != remaining(mage, card, second_chance=False),
+                                          False, False, True, True)
+                      for card in mage.stats.attacken)
+    if not has_counter:
+        return 0
+    threats = [ability_impact(lobby, enemy, card, mage) for card in enemy.stats.attacken
+               if eng.ist_konterbar(card.attacke) and eng.Passiv not in keys(card)
+               and remaining(enemy, card) != 0 and card.last_used // 5 <= turn - 2]
+    threat = max(threats, default=0)
+    return min(96, .57 * threat) + (18 if threat >= mage.stats.leben else 0)
+
+
+def stored_damage_value(unit):
+    if not unit.stats.dmgmod:
+        return 0
+    # Wut and Vorbereitung apply to every hit of the next multi-hit attack.
+    multiplier = max((MULTIHIT.get(card.attacke.name, 1) for card in unit.stats.attacken
+                      if card.attacke.name not in FIXED_DAMAGE and eng.kein_Schaden not in keys(card)
+                      and spell_damage(card.attacke, unit) > 0 and remaining(unit, card) != 0), default=0)
+    return .72 * multiplier * unit.stats.dmgmod
+
+
 def position(lobby, pid, snow, meadow):
     mage, *monsters = side(lobby, pid)
     enemy = character(lobby, 1 - pid, 0)
     stats = mage.stats
     cards = stats.attacken
     score = stats.leben - max(0, 130 - stats.leben) * .32 + .07 * stats.maxLeben
-    score += 62 * stats.spiegelschilder + 56 * stats.letzte_chancen + 2.45 * stats.wut + .75 * stats.dmgmod
+    score += 62 * stats.spiegelschilder + 56 * stats.letzte_chancen + 2.45 * stats.wut + stored_damage_value(mage)
     score += min(220, sum(secret_value(secret) for secret in stats.geheimnisse) * .72)
+    score += min(15, 2 * len(mage.atk_known))
+    score += counter_reserve(lobby, mage, enemy)
     for card in cards:
         name = card.attacke.name
         left = remaining(mage, card)
@@ -634,13 +765,15 @@ def position(lobby, pid, snow, meadow):
             score += 55
         elif name == 'Zyklus des Lebens' and mage.gy:
             score += 15 + 8 * min(4, len(mage.gy))
+        elif card.attacke is eng.Opfer and left != 0:
+            score += min(220, .97 * sacrifice_value(lobby, pid))
     repeatable, fast, extras, next_slot = attack_pressure(lobby, mage, enemy, meadow)
     score += .60 * repeatable + .21 * fast + .33 * extras
     score -= sustained_damage_lost(lobby, mage, enemy, repeatable)
     if stats.atk_eingesetzt[1] or (stats.atk_eingesetzt[0] and lobby.turntime % 5 < 2
                                    and eng.is_my_turn(lobby, mage)):
         # A normal ability used in reaction can spend the upcoming own-turn slot.
-        score -= min(110, .75 * next_slot)
+        score -= min(160, .88 * next_slot)
     extra_count = sum(eng.Extra in keys(card) and remaining(mage, card) != 0 for card in cards)
     score -= min(65, snow * (3 + 5 * extra_count))
     if stats.spott and monsters:
@@ -655,7 +788,7 @@ def position(lobby, pid, snow, meadow):
             monster_value -= .55 * next_slot
         monster_value += .57 * min(160, st.leben) if st.spott and not stats.spott else 0
         monster_value += .54 * sum(secret_value(secret) for secret in st.geheimnisse)
-        monster_value += 2 * st.wut + .5 * st.dmgmod
+        monster_value += 2 * st.wut + stored_damage_value(monster)
     score += monster_value if monster_value <= 240 else 240 + .55 * (monster_value - 240)
     for event in lobby.events:
         entry = event.event
@@ -678,6 +811,16 @@ def evaluate(lobby, pid):
 
 class SearchExpired(Exception):
     pass
+
+
+def candidate_moves(lobby, limit):
+    # Give a monster or an alternate ability a chance on a crowded board even
+    # when the first few spells each have several legal targets.
+    legal = moves(lobby)
+    first = next(legal)
+    groups = [list(group) for _, group in groupby(islice(legal, 240), key=lambda move: (move.owner, move.slot))]
+    prioritized = (move for layer in zip_longest(*groups) for move in layer if move is not None)
+    return [first, *islice(prioritized, limit - 1)]
 
 
 def shortlist(ranked, size):
@@ -755,7 +898,7 @@ class Search:
         lobby = entry.open_stack
         if not depth or lobby.phase != 2 or not lobby.reaktion:
             return entry.score, entry.settled
-        legal = list(islice(moves(lobby), 28))
+        legal = candidate_moves(lobby, 24)
         if len(legal) == 1:
             return entry.score, entry.settled
         responses = await self.outcomes(lobby, legal)
@@ -768,38 +911,73 @@ class Search:
         choose = max if lobby.priority == self.pid else min
         return choose(choices, key=lambda row: row[0])
 
-    async def forecast(self, lobby, horizon):
-        # Compare candidates at the same future turn boundary. A pass often skips
-        # several windows, so counting button clicks gives it a different horizon.
+    async def forecast(self, lobby, horizon, depth, alpha=-float('inf'), beta=float('inf')):
+        # Forced windows don't count as decisions. At each live priority, the
+        # other player chooses their strongest line, including passing.
         board = clone(lobby)
-        for _ in range(20):
+        for _ in range(12):
             self.check_time()
             if board.phase != 2 or board.turntime >= horizon:
+                return evaluate(board, self.pid)
+            legal = candidate_moves(board, 18)
+            if len(legal) > 1:
                 break
-            legal = list(islice(moves(board), 24))
-            if len(legal) == 1:
-                self.seed_branch(board)
-                try:
-                    await eng.passen(board)
-                except (ValueError, AttributeError, IndexError, TypeError, RecursionError, ZeroDivisionError):
-                    break
-                continue
-            options = await self.outcomes(board, legal)
-            if not options:
+            self.seed_branch(board)
+            try:
+                await eng.passen(board)
+            except (ValueError, AttributeError, IndexError, TypeError, RecursionError, ZeroDivisionError):
+                return evaluate(board, self.pid)
+        else:
+            return evaluate(board, self.pid)
+        if not depth:
+            return evaluate(board, self.pid)
+        options = await self.outcomes(board, legal)
+        if not options:
+            return evaluate(board, self.pid)
+        maximize = board.priority == self.pid
+        best = -float('inf') if maximize else float('inf')
+        for outcome in shortlist(options, 2):
+            response, settled = await self.stack_reply(outcome, 1)
+            score = (response if depth == 1 else await self.forecast(settled, horizon, depth - 1, alpha, beta))
+            if maximize:
+                best, alpha = max(best, score), max(alpha, score)
+            else:
+                best, beta = min(best, score), min(beta, score)
+            if alpha >= beta:
                 break
-            # Verify the best-looking play and pass before advancing the board.
-            # This catches a bluff lethal or a counter that could be countered.
-            choice = max if board.priority == self.pid else min
-            _, board = choice([await self.stack_reply(outcome, 1)
-                               for outcome in shortlist(options, 2)], key=lambda row: row[0])
-            board = clone(board)
-        return evaluate(board, self.pid)
+        return best
 
 
-async def choose_move(lobby, seconds=.50):
+def blend_worlds(first, second):
+    return .6 * first + .4 * second - min(70, .12 * abs(first - second))
+
+
+async def opening_edge(lobby):
+    """Compare the same public-information opening with each side starting."""
+    if lobby.phase != 1:
+        return None
+    saved = random.getstate()
+    search = Search(1, 179, .17)
+    try:
+        model = belief(lobby, 1, random.Random(179), 0)
+        scores = []
+        for first in (1, 0):
+            board = clone(model)
+            p0, p1 = board.clients
+            await eng.leben_zahlen(board, p0, 5 * (first == 0), p1, 5 * (first == 1))
+            board.clients[first].spieler.stats.leben += 5
+            scores.append(await search.forecast(board, 8, 2))
+        return scores[0] - scores[1]
+    except (SearchExpired, ValueError, AttributeError, IndexError, TypeError, RecursionError, ZeroDivisionError):
+        return None
+    finally:
+        random.setstate(saved)
+
+
+async def choose_move(lobby, seconds=.70):
     """Explore visible replies and likely hidden cards without advancing the live RNG."""
     pid = lobby.priority
-    candidates = list(islice(moves(lobby), 56))
+    candidates = candidate_moves(lobby, 48)
     if len(candidates) == 1:
         return None
     actual_random = random.getstate()
@@ -830,29 +1008,31 @@ async def choose_move(lobby, seconds=.50):
         for outcome in alternatives:
             score, settled = await search.stack_reply(outcome, 2)
             replies[outcome.move] = reaction_score(outcome.score, score), settled
-        weight = .62
-        combined = {move: weight * visible[move][0] + (1 - weight) * replies[move][0]
+        combined = {move: blend_worlds(visible[move][0], replies[move][0])
                     for move in replies}
         if not combined:
             return best
         best = max(combined, key=combined.get)
 
-        # Spend the remaining budget looking past the stack. Compare three
-        # plans at equal game time and keep the last completed comparison.
+        if combined[best] >= 9000:
+            return best
+        # Search deeper only when every finalist can be compared at that depth.
+        # Charge the same two game windows to both acting and reserving a slot.
         contenders = sorted(combined, key=combined.get, reverse=True)[:3]
         if None in combined and None not in contenders:
             contenders.append(None)
         horizon = (lobby.turntime // 5 + 2) * 5 + 3
-        forward = {}
-        for move in contenders:
-            if abs(combined[move]) >= 9000:
-                forward[move] = combined[move]
-                continue
-            main_line = await search.forecast(visible[move][1], horizon)
-            other_line = await search.forecast(replies[move][1], horizon)
-            future = weight * main_line + (1 - weight) * other_line
-            forward[move] = .45 * combined[move] + .55 * future
-        best = max(forward, key=forward.get)
+        for depth in (1, 2, 3):
+            forward = {}
+            for move in contenders:
+                if abs(combined[move]) >= 9000:
+                    forward[move] = combined[move]
+                    continue
+                main_line = await search.forecast(visible[move][1], horizon, depth)
+                other_line = await search.forecast(replies[move][1], horizon, depth)
+                future = blend_worlds(max(-750, min(750, main_line)), max(-750, min(750, other_line)))
+                forward[move] = .40 * combined[move] + .60 * future
+            best = max(forward, key=forward.get)
     except SearchExpired:
         pass
     finally:
