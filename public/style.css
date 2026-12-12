@@ -306,3 +306,5 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 /* Gleichheit: a stationary, neutral synchronization rune, not a hit. */
 .effect-equality{animation:equalityFx 1.15s ease-in-out both;filter:drop-shadow(0 0 8px #cbdff5)}
 @keyframes equalityFx{0%{opacity:0;transform:scale(.75)}25%{opacity:1;transform:scale(1)}65%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}
+
+.turn-clock{font-variant-numeric:tabular-nums;font-weight:650;color:#d9d4c9}.turn-clock.clock-running{color:#eacb8b}.turn-clock.clock-low{color:#ef8585}.hourglasses{display:inline-flex;gap:3px;white-space:nowrap;vertical-align:middle}.hourglasses .spent{opacity:.22;filter:grayscale(1)}
