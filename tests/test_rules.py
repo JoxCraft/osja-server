@@ -710,6 +710,73 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_step_ahead_cannot_spend_a_use_on_wut_or_feurige_waffen(self):
+        for extra in (ext.Wut, ext.Feurige_Waffen):
+            with self.subTest(extra=extra.name):
+                duel, caster, opponent = game(ext)
+                duel.reaktion = True
+                pending = ext.AttackeEingesetzt(extra, opponent)
+                duel.stack.attacken.append(pending)
+                step = ext.AttackeBesitz(ext.Einen_Schritt_voraus)
+                caster.stats.attacken = [step]
+                self.assertFalse(completed_bot.can_play(duel, caster, step))
+                with self.assertRaisesRegex(ValueError, 'valid stack target'):
+                    await ext.attacke_einsetzen(duel, caster, step, t_stk=0)
+                self.assertEqual(step.n_used, 0)
+                self.assertEqual(duel.stack.attacken, [pending])
+                self.assertEqual(pending.ausgeführt, 0)
+
+    async def test_step_ahead_only_targets_a_counter_to_its_own_side(self):
+        duel, caster, opponent = game(ext)
+        duel.reaktion = True
+        step = ext.AttackeBesitz(ext.Einen_Schritt_voraus)
+        caster.stats.attacken = [step]
+        duel.stack.attacken.extend([
+            ext.AttackeEingesetzt(ext.Schwertschlag, caster, t_1=opponent),
+            ext.AttackeEingesetzt(ext.Wut, opponent),
+            ext.AttackeEingesetzt(ext.Konter, opponent, t_stk=0),
+            ext.AttackeEingesetzt(ext.Zwei_Wünsche, opponent, t_stk=1),
+        ])
+        self.assertEqual(ext.counter_target_indices(duel, ext.Einen_Schritt_voraus, 0), [2])
+        self.assertEqual(completed_bot.stack_targets(duel, 0, ext.Einen_Schritt_voraus), [2])
+
+        async def choose_stack(choices):
+            self.assertEqual(choices, [2])
+            return 2
+
+        duel.clients[0].client.getstacktarget = choose_stack
+        await ext.attacke_gewählt(duel, caster, step)
+        self.assertEqual(step.n_used, 1)
+        self.assertEqual(duel.stack.attacken[2].ausgeführt, 2)
+        self.assertEqual(opponent.stats.leben, 400)
+
+    async def test_bitte_extra_checks_the_keywords_recorded_at_cast_time(self):
+        duel, caster, opponent = game(ext)
+        duel.reaktion = True
+        duel.stack.attacken.append(ext.AttackeEingesetzt(
+            ext.Schwertschlag, opponent, t_1=caster, played_keywords=['Extra'],
+        ))
+        counter = ext.AttackeBesitz(ext.Bitte_extra)
+        caster.stats.attacken = [counter]
+        await ext.attacke_einsetzen(duel, caster, counter, t_stk=0)
+        self.assertEqual(duel.stack.attacken[0].ausgeführt, 2)
+        self.assertEqual(caster.stats.leben, 500)
+
+    async def test_schneller_can_spend_both_overlapping_slots_on_fixed_damage(self):
+        duel, opponent, caster = game(ext)
+        duel.turntime, duel.priority = 3, 1
+        boost, strike = map(ext.AttackeBesitz, (ext.Schneller, ext.Sicherer_Schlag))
+        caster.stats.attacken = [boost, strike]
+        await ext.attacke_einsetzen(duel, caster, boost, t_1=caster, t_atk=strike)
+        for _ in range(3):
+            await ext.attacke_einsetzen(duel, caster, strike, t_1=opponent)
+        self.assertEqual((strike.n_used, opponent.stats.leben, caster.stats.atk_eingesetzt),
+                         (2, 320, (True, True)))
+        while duel.turntime < 7:
+            await ext.passen(duel)
+        self.assertNotIn(ext.Schnell, strike.x_keywords)
+        self.assertFalse(completed_bot.can_play(duel, caster, strike))
+
     async def test_hartes_training_grants_twenty_rage_in_completed(self):
         for engine, expected in ((eng, 15), (ext, 20)):
             with self.subTest(engine=engine.__name__):
@@ -1451,8 +1518,9 @@ class Adapter(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(cast['target_ability'], 'Schwertschlag')
                         self.assertIn('Schwertschlag', [a['name'] for a in view['players'][caster]['attacks']])
 
-                        async def choose_stack(kind):
+                        async def choose_stack(kind, stack_targets=None):
                             self.assertEqual(kind, 'stack')
+                            self.assertEqual(stack_targets, [cast['index']] if mode == 'completed' else None)
                             return cast['index']
 
                         bridge.game.clients[opponent].client.choose = choose_stack

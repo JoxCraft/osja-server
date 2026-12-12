@@ -28,11 +28,11 @@ completed = completed.replace('case "Schuss und Schlag":\n                      
                             await completed_split_strike(lobby, atk)''')
 # Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.
 assert "l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)" in completed
-completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\",\n                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner),\n                                                   copy_owner=owner if attacke.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
+completed = completed.replace("l[3])\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", "l[3], optional_stack=attacke.attacke.name == \"Schild und Schwert\",\n                                                   friendly_ability_pid=ability_target_owner(attacke.attacke, owner),\n                                                   copy_owner=owner if attacke.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None,\n                                                   stack_counter=(attacke.attacke, owner.spieler_id))\n        await attacke_einsetzen(lobby, owner, attacke, t_1, t_atk, t_stk, t_2)", 1)
 assert "l_ask[0], l_ask[1], l_ask[2], l_ask[3])" in completed
 completed = completed.replace("l_ask[0], l_ask[1], l_ask[2], l_ask[3])", "l_ask[0], l_ask[1], l_ask[2], l_ask[3],\n                                                                           optional_stack=dupe.attacke.name == \"Schild und Schwert\",\n                                                                           friendly_ability_pid=ability_target_owner(dupe.attacke, atk.owner),\n                                                                           copy_owner=atk.owner if dupe.attacke.name == Lebenslehre.name else None)", 1)
 assert "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])" in completed
-completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\",\n                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),\n                                                          copy_owner=t_1 if t_atk.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None)", 1)
+completed = completed.replace("t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3])", "t_stk=t_atk.attacke.targets[2],t_2=t_atk.attacke.targets[3],\n                                                          optional_stack=t_atk.attacke.name == \"Schild und Schwert\",\n                                                          friendly_ability_pid=ability_target_owner(t_atk.attacke, t_1),\n                                                          copy_owner=t_1 if t_atk.attacke.name in (Alles_oder_nichts.name, Lebenslehre.name) else None,\n                                                          stack_counter=(t_atk.attacke, t_1.spieler_id))", 1)
 assert "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)" in completed
 completed = completed.replace("case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            block(lobby, atk.t_stk, 50)", "case \"Schild und Schwert\":\n                            await damage(lobby, 50, atk)\n                            if (atk.t_stk is not None and 0 <= atk.t_stk < len(lobby.stack.attacken)\n                                    and lobby.stack.attacken[atk.t_stk].ausgeführt == 0):\n                                block(lobby, atk.t_stk, 50)", 1)
 assert "    nodmg: bool = False\n\n\n@dataclass\nclass Stack:" in completed
@@ -77,7 +77,9 @@ assert choose_forced_ability in completed
 completed = completed.replace(choose_forced_ability, """                                opponent = lobby.clients[1 - atk.owner.spieler_id].spieler
                                 targets = [ability for character in [opponent, *opponent.monster]
                                            for ability in character.stats.attacken
-                                           if ability.attacke.name != Gedankenkontrolle.name]
+                                           if ability.attacke.name != Gedankenkontrolle.name
+                                           and (not is_konter_attacke(ability.attacke) or
+                                                counter_target_indices(lobby, ability.attacke, character.spieler_id))]
                                 t_1, t_atk = None, None
                                 if targets:
                                     t_1, t_atk, _, _ = await ask_targets(lobby, lobby.clients[chooser_pid].client,
@@ -114,7 +116,8 @@ def can_copy_alles(owner: Spieler | Monster, ability: AttackeBesitz) -> bool:
 async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = False, t_stk: bool = False,
                       t_2: bool = False, optional_stack: bool = False, friendly_ability_pid: int | None = None,
                       copy_owner: Spieler | Monster | None = None,
-                      mind_control_targets: list[AttackeBesitz] | None = None):
+                      mind_control_targets: list[AttackeBesitz] | None = None,
+                      stack_counter: tuple[Attacke, int] | None = None):
     old_prio = lobby.priority
     lobby.priority = next(i for i, element in enumerate(lobby.clients) if element.client == client)
     a, b, c, d = None, None, None, None
@@ -140,13 +143,59 @@ async def ask_targets(lobby: Lobby, client, t_1: bool = False, t_atk: bool = Fal
         elif t_1:
             a = await client.getcharactertarget()
         if t_stk and (not optional_stack or any(atk.ausgeführt == 0 for atk in lobby.stack.attacken)):
-            c = await client.getstacktarget()
+            if stack_counter is not None and is_konter_attacke(stack_counter[0]):
+                choices = counter_target_indices(lobby, *stack_counter)
+                if not choices:
+                    raise ValueError(f"No valid stack target for {stack_counter[0].name}.")
+                c = await client.getstacktarget(choices)
+                if c not in choices:
+                    raise ValueError(f"Choose a valid stack target for {stack_counter[0].name}.")
+            else:
+                c = await client.getstacktarget()
         if t_2:
             d = await client.getcharactertarget()
         return a, b, c, d
     finally:
         lobby.priority = old_prio
 ''' + completed[ask_end:]
+# Validate counters before they spend an attack slot or a limited use.
+spend_use = "                attacke.n_used += 1\n"
+assert completed.count(spend_use) == 1
+completed = completed.replace(spend_use, '''                if (is_konter_attacke(attacke.attacke) and
+                        t_stk not in counter_target_indices(lobby, attacke.attacke, owner.spieler_id)):
+                    raise ValueError(f"Choose a valid stack target for {attacke.attacke.name}.")
+''' + spend_use, 1)
+counter_helper = 'def is_konter_attacke(attacke: Attacke):'
+assert completed.count(counter_helper) == 1
+completed = completed.replace(counter_helper, '''def stack_entry_is_extra(entry: AttackeEingesetzt):
+    return Extra in entry.attacke.keywords or Extra.name in (entry.played_keywords or ())
+
+
+def counter_target_indices(lobby: Lobby, ability: Attacke, owner_pid: int) -> list[int]:
+    stack = lobby.stack.attacken
+    valid = []
+    for index, entry in enumerate(stack):
+        if entry.ausgeführt or not ist_konterbar(entry.attacke):
+            continue
+        if ability.name == Bitte_extra.name and not stack_entry_is_extra(entry):
+            continue
+        if ability.name == Einen_Schritt_voraus.name:
+            if entry.owner.spieler_id == owner_pid or not is_konter_attacke(entry.attacke):
+                continue
+            defended = entry.t_stk
+            if defended is None or not 0 <= defended < index:
+                continue
+            original = stack[defended]
+            if original.ausgeführt or original.owner.spieler_id != owner_pid or not ist_konterbar(original.attacke):
+                continue
+        valid.append(index)
+    return valid
+
+
+''' + counter_helper, 1)
+extra_resolution = 'if Extra in lobby.stack.attacken[atk.t_stk].attacke.keywords:'
+assert completed.count(extra_resolution) == 1
+completed = completed.replace(extra_resolution, 'if stack_entry_is_extra(lobby.stack.attacken[atk.t_stk]):', 1)
 # Spend each Extra ability once per cycle, including the two-cycle overlap.
 extra_stamp = "                if Extra in keys:\n                    if eingesetzt == (True, True):\n                        attacke.last_used = (time // 5 + 1) * 5\n                    else:\n                        attacke.last_used = (time // 5 - (not imt)) * 5"
 assert completed.count(extra_stamp) == 1
