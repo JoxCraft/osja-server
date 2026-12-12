@@ -84,7 +84,7 @@ const descriptions={
  'Zyklus des Lebens':"When one of your non-Taunt monsters dies and your graveyard isn't empty, revive a random monster from it instead of burying the dying monster. The revived monster loses Taunt.",
  'Über dem Horizont':'Give a character +120 current and maximum health.',
  'Doppelter Spott':'Give Taunt to one or two opposing characters.',
- 'Einen Schritt voraus':'Counter a counter ability on the stack.',
+ 'Einen Schritt voraus':'Counter an opposing counter that targets one of your pending abilities.',
  'Geschwindigkeitstraining':'Permanently give an ability the Fast keyword.',
  'Grüne Karte':'Reduce the global resolved Yellow Card count by one.',
  'Grüne Wiese':'Abilities resolved outside their owner’s turn deal 20 less damage per hit.',
@@ -618,12 +618,14 @@ function chooseUI(kind,state,promptId){
     if(kind.startsWith('character')){
       content='<div class="target-grid">'+chars.map((p,i)=>`<button class="target-button ${p.pid!==state.viewer?'enemy-target':''}" data-target="${i}">${portrait(p.pid!==state.viewer)}<div><h3>${escape(p.name)}${p.pid===state.viewer?' · ally':' · opponent'}</h3><p>${p.hp} / ${p.max} HP${p.spott?' · Taunt':''}</p></div></button>`).join('')+'</div>';
     }else if(kind==='stack'){
-      content='<div class="target-ability-list">'+state.stack.filter(a=>a.status===0).reverse().map(a=>{
+      const allowed=state.stack_targets===undefined?null:new Set(state.stack_targets);
+      const choices=state.stack.filter(a=>a.status===0&&(!allowed||allowed.has(a.index))).reverse();
+      content='<div class="target-ability-list">'+choices.map(a=>{
         const target=stackTarget(a,state.stack);
         const context=target?`${a.owner_label} → ${target}`:a.owner_label;
         return `<button class="target-button ${a.owner!==state.viewer?'enemy-target':''}" data-stack="${a.index}"><div><h3>${escape(stackEntryName(a))}</h3><p>${escape(context)}</p><p>${escape(stackText(a))}</p>${previewKeywords(stackKeywords(a))}</div>${icon('bolt')}</button>`;
       }).join('')+'</div>';
-      if(!state.stack.some(a=>a.status===0))content='<p class="form-hint">There are no unresolved abilities to target. Cancel and choose another ability.</p>';
+      if(!choices.length)content='<p class="form-hint">There are no valid stack targets for this ability.</p>';
     }else{
       const allowed=kind==='copy-ability'?state.copy_targets:kind==='mind-control'?state.mind_control_targets:null;
       const eligible=allowed?new Set(allowed):null;

@@ -110,7 +110,7 @@ class Client:
             self.pending_secret_target = dict(name=name, description=description)
         note(self.pid, engine_message(text, attack))
     async def win(self): return True
-    async def choose(self, kind, copy_targets=None, *, mind_control_targets=None):
+    async def choose(self, kind, copy_targets=None, *, mind_control_targets=None, stack_targets=None):
         if js is None: raise RuntimeError('No selection client')
         state = snapshot(self.pid)
         if self.pending_secret_target is not None:
@@ -120,6 +120,8 @@ class Client:
             state['copy_targets'] = copy_targets
         if mind_control_targets is not None:
             state['mind_control_targets'] = mind_control_targets
+        if stack_targets is not None:
+            state['stack_targets'] = stack_targets
         result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
         if result is None: raise ValueError('Selection cancelled')
         value = json.loads(str(result))
@@ -172,15 +174,17 @@ class Client:
             known.append(ab)
         announce(game.clients[self.pid].spieler.name+' targets '+label(char)+' · '+ab.attacke.name+'.')
         return char,ab
-    async def getstacktarget(self):
+    async def getstacktarget(self, allowed=None):
         if practice and self.pid == 1:
-            return await self.bot_targets().getstacktarget()
-        result = await self.choose('stack')
+            return await self.bot_targets().getstacktarget(allowed)
+        result = await self.choose('stack') if allowed is None else await self.choose('stack', stack_targets=allowed)
         if isinstance(result, dict) and result.get('clock_timeout'):
-            return await self.bot_targets().getstacktarget()
+            return await self.bot_targets().getstacktarget(allowed)
         idx = int(result)
         if idx<0 or idx>=len(game.stack.attacken) or game.stack.attacken[idx].ausgeführt != 0:
             raise ValueError('Select an unresolved ability on the stack.')
+        if allowed is not None and idx not in allowed:
+            raise ValueError('Choose an eligible ability on the stack.')
         return idx
 
     def bot_targets(self):

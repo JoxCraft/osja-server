@@ -90,6 +90,9 @@ def can_play(lobby, owner, ability, engine=eng):
     if targets[2] and not any((targets[0], targets[1], targets[3])) and not any(
             entry.ausgeführt == 0 for entry in lobby.stack.attacken):
         return False
+    if (ability.attacke.name in COUNTERS and hasattr(engine, 'counter_target_indices')
+            and not engine.counter_target_indices(lobby, ability.attacke, owner.spieler_id)):
+        return False
     own_turn = engine.is_my_turn(lobby, owner)
     used = owner.stats.atk_eingesetzt
     return engine.is_possible(keys(ability), lobby.turntime // 5 - ability.last_used // 5,
@@ -273,15 +276,22 @@ def live_passive(owner, card):
 
 def stack_targets(lobby, pid, ability):
     result = []
+    eligible = None
+    if ability.name in COUNTERS and hasattr(eng, 'counter_target_indices'):
+        eligible = set(eng.counter_target_indices(lobby, ability, pid))
     for index, entry in enumerate(lobby.stack.attacken):
         if entry.ausgeführt or entry.owner.spieler_id == pid:
             continue
-        if ability.name in COUNTERS and not eng.ist_konterbar(entry.attacke):
-            continue
-        if ability.name == 'Bitte extra!' and eng.Extra not in entry.attacke.keywords:
-            continue
-        if ability.name == 'Einen Schritt voraus' and not eng.is_konter_attacke(entry.attacke):
-            continue
+        if eligible is not None:
+            if index not in eligible:
+                continue
+        else:
+            if ability.name in COUNTERS and not eng.ist_konterbar(entry.attacke):
+                continue
+            if ability.name == 'Bitte extra!' and eng.Extra not in entry.attacke.keywords:
+                continue
+            if ability.name == 'Einen Schritt voraus' and not eng.is_konter_attacke(entry.attacke):
+                continue
         if ability is eng.Schild_und_Schwert and (
                 entry.nodmg or entry.attacke.name in FIXED_DAMAGE or not spell_damage(entry.attacke, entry.owner)):
             continue
@@ -655,8 +665,10 @@ class TargetPolicy:
         owner = copy_owner or character(self.lobby, self.pid if friendly_ability_pid is None else friendly_ability_pid, 0)
         return owner, owner.stats.attacken[0]
 
-    async def getstacktarget(self):
+    async def getstacktarget(self, allowed=None):
         candidates = stack_targets(self.lobby, self.pid, self.effect())
+        if allowed is not None:
+            return next((index for index in reversed(candidates) if index in allowed), allowed[-1])
         return candidates[-1] if candidates else next((i for i in range(len(self.lobby.stack.attacken) - 1, -1, -1)
                     if not self.lobby.stack.attacken[i].ausgeführt), 0)
 
