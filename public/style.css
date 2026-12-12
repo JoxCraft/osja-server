@@ -332,3 +332,15 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .character-counter strong{color:#ded9e3;font-weight:650}
 .character-counter.secret-stat strong{color:#d6b9eb}
 @media(max-width:700px){.hero-clock-row{margin-top:5px}.clock-display{gap:5px}.turn-clock{font-size:13px}.hourglasses{gap:1px;padding-left:5px}.hourglass,.hourglass svg{width:11px;height:14px}#action-hint{column-gap:6px;row-gap:2px;font-size:10px}.character-counter+.character-counter{padding-left:5px}}
+
+/* Mirror the two duel HUDs using identical outer anchors and explicit widths.
+   Do not rely on an over-constrained left/right pair with max-width. */
+.in-duel .arena-panel{--hero-inset:6%;--hero-hud-width:27%}
+.in-duel .hero.friend,.in-duel .hero.enemy{width:var(--hero-hud-width);margin:0;padding:0}
+.in-duel .hero.friend{left:var(--hero-inset);right:auto}
+.in-duel .hero.enemy{right:var(--hero-inset);left:auto}
+.in-duel .hero .hero-info{box-sizing:border-box;width:min(100%,245px);max-width:none;margin:0;padding:0}
+.in-duel .hero.friend .hero-info{left:0;right:auto}
+.in-duel .hero.enemy .hero-info{right:0;left:auto}
+.in-duel .hero .hp-track{box-sizing:border-box;width:100%;margin-inline:0}
+@media(max-width:700px){.in-duel .arena-panel{--hero-inset:4%;--hero-hud-width:31%}}
