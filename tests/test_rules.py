@@ -64,6 +64,126 @@ class AreaDamageRegression(unittest.IsolatedAsyncioTestCase):
 
 
 class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
+    async def test_watchful_eye_locks_a_playable_threat_after_the_reveal(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        human.stop_react = bot.stop_react = True
+        duel.clients[1].client = completed_bot.TargetPolicy(duel, 1)
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Zweite_Chance, ext.Wachsames_Auge,
+                                                         ext.Schwertschlag, ext.Metallschild)))
+        bot.stats.atk_eingesetzt = (True, False)
+        human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Einen_Schritt_voraus, ext.Ruhe, ext.Lebender_Baum)))
+        counter, calm, tree = human.stats.attacken
+        calm.n_used = 1
+        bot.atk_known = [calm]
+        await ext.attacke_einsetzen(duel, bot, bot.stats.attacken[1])
+        await ext.passen(duel)
+        self.assertIs(duel.stack.attacken[-1].t_atk, tree)
+        self.assertGreater(tree.last_used, duel.turntime)
+        self.assertIsNone(counter.watch_lock_stamp)
+
+    def test_watchful_eye_distinguishes_counter_types_and_spent_extras(self):
+        duel, human, bot = game(ext)
+        counter = ext.AttackeBesitz(ext.Einen_Schritt_voraus)
+        extra_counter = ext.AttackeBesitz(ext.Bitte_extra)
+        sword, extra = map(ext.AttackeBesitz, (ext.Schwertschlag, ext.Wachsames_Auge))
+        bot.stats.attacken = [sword, extra]
+        self.assertEqual(completed_bot.lock_impact(duel, human, counter, bot), 0)
+        self.assertGreater(completed_bot.lock_impact(duel, human, extra_counter, bot), 0)
+        extra.n_used = 1
+        self.assertEqual(completed_bot.lock_impact(duel, human, extra_counter, bot), 0)
+        bot.stats.attacken.append(ext.AttackeBesitz(ext.Konter))
+        self.assertGreater(completed_bot.lock_impact(duel, human, counter, bot), 0)
+
+    def trained_duel(self, time):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority, duel.atkmod, duel.healmod = time, 1, -30, -30
+        human.stop_react = bot.stop_react = bot.stop_start = bot.stop_end = True
+        human.stats.leben, human.stats.maxLeben = 455, 1060
+        human.stats.atk_eingesetzt = (time in (87, 97, 107, 127), False)
+        human.stats.attacken = list(map(ext.AttackeBesitz, (
+            ext.Lebender_Baum, ext.Opfer, ext.Lehren, ext.Immer_vorbereitet, ext.Zyklus_des_Lebens,
+            ext.Verführerisches_Angebot, ext.Ruhe, ext.Geschwindigkeitstraining, ext.Einen_Schritt_voraus)))
+        tree, sacrifice, _, _, _, _, calm, _, _ = human.stats.attacken
+        sacrifice.x_keywords, sacrifice.last_used = [ext.Schnell], 80
+        tree.last_used = 120 if time >= 127 else 90 if time >= 97 else 60
+        calm.n_used = 1
+        bot.atk_known = human.stats.attacken[:-1]
+        bot.stats.attacken = [ext.AttackeBesitz(getattr(ext, key)) for group in completed_bot.BUILDS[10] for key in group]
+        bot.stats.wut, bot.stats.leben = 80, 295
+        if time >= 107:
+            heal = bot.stats.attacken[5]
+            heal.n_used, heal.last_used = 1, 95
+            bot.stats.leben = 290 if time == 107 else 235
+        ext.monster(duel, human, 0, 330)
+        ext.lehre(human.monster[0], ext.Schwertschlag)
+        human.gy.append(human.monster.pop())
+        human.gy[0].stats.leben = 0
+        ext.monster(duel, human, 0, 660)
+        human.monster[0].stats.atk_eingesetzt = (False, False)
+        if time >= 97:
+            ext.monster(duel, human, 0, 150)
+            if time >= 107:
+                ext.lehre(human.monster[-1], ext.Schwertschlag)
+        if time >= 127:
+            ext.monster(duel, human, 0, 150)
+        return duel, human, bot
+
+    async def test_training_keeps_attacking_between_heal_cooldowns(self):
+        for time in (87, 97, 107, 117, 127):
+            with self.subTest(time=time):
+                duel, human, bot = self.trained_duel(time)
+                self.assertEqual(completed_bot.expected_damage(duel, bot, bot.stats.attacken[1], human), 280)
+                move = await completed_bot.choose_move(duel)
+                self.assertIsNotNone(move)
+                self.assertIn(bot.stats.attacken[move.slot].attacke, (ext.Messerwürfe, ext.Sandsturm))
+                if time == 87:
+                    self.assertEqual((move.slot, move.first), (1, (0, 0)))
+
+    def test_training_accounts_for_calm_and_the_race_back(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 27, 1
+        human.stats.leben = 355
+        human.stats.attacken = [ext.AttackeBesitz(ext.Ruhe), ext.AttackeBesitz(ext.Opfer, [ext.Schnell])]
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Messerwürfe, ext.Hartes_Training, ext.Metallschild)))
+        bot.stats.wut = 40
+        ext.monster(duel, human, 0, 150)
+        ext.lehre(human.monster[0], ext.Schwertschlag)
+        # 505 effective life. Five 120s vs training followed by three 200s.
+        self.assertGreater(completed_bot.training_payoff(duel), 0)
+        bot.stats.leben = 75
+        self.assertEqual(completed_bot.training_payoff(duel), 0)
+        bot.stats.leben = 375
+        human.stats.attacken[0].n_used = 1
+        self.assertEqual(completed_bot.training_payoff(duel), 0)
+
+    async def test_heal_to_survive_an_imminent_attack(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        human.stats.leben = 300
+        human.stats.attacken = [ext.AttackeBesitz(ext.Schwertschlag)]
+        bot.atk_known = human.stats.attacken[:]
+        bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Messerwürfe, ext.Heilung2)))
+        for health, expected in ((50, ext.Heilung2), (250, ext.Messerwürfe)):
+            bot.stats.leben = health
+            move = await completed_bot.choose_move(duel)
+            self.assertIs(bot.stats.attacken[move.slot].attacke, expected)
+
+    async def test_high_health_sacrifice_is_considered_after_passing(self):
+        from random import Random
+        duel, human, bot = self.trained_duel(87)
+        for sample in (0, 1):
+            model = completed_bot.belief(duel, 1, Random(0), sample)
+            enemy = model.clients[0].spieler
+            self.assertEqual(sum(card.attacke.type == 1 for card in enemy.stats.attacken), 3)
+            for _ in range(5):
+                if model.priority == 0:
+                    break
+                await ext.passen(model)
+            self.assertEqual(model.priority, 0)
+            choices = completed_bot.candidate_moves(model, 14, opponent=True)
+            self.assertTrue(any(move and move.slot == 1 and move.first == (0, 1) for move in choices))
+
     def test_prepared_multihit_damage_counts_for_the_next_slot_only(self):
         duel, actor, enemy = game(ext)
         actor.stats.dmgmod = 20

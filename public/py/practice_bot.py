@@ -229,6 +229,22 @@ def sacrifice_value(lobby, pid):
     return max(monster.stats.leben for monster in monsters) * (1 + .25 * min(4, len(monsters) - 1))
 
 
+def sacrifice_reserve(mage, card):
+    """Estimate two accessible sacrifices, including life shared on revival."""
+    health = sorted((unit.stats.leben for unit in mage.monster), reverse=True)
+    if not health:
+        return 0
+    fast = eng.Schnell in keys(card) and eng.nicht_Schnell not in keys(card)
+    ready = .94 if fast else .90
+    # A sacrifice also buffs the next victim. Zyklus can bring one back
+    # before the bonus is distributed, even with just one living monster.
+    second = health[1] if len(health) > 1 else 0
+    if (mage.gy and any(c.attacke is eng.Zyklus_des_Lebens for c in mage.stats.attacken)
+            and any(not unit.stats.spott and unit.stats.leben == health[0] for unit in mage.monster)):
+        second = max(second, sum(unit.stats.maxLeben for unit in mage.gy) / len(mage.gy))
+    return ready * health[0] + (.48 * (health[0] + second) if second else 0)
+
+
 def ability_impact(lobby, owner, card, target):
     hit = expected_damage(lobby, owner, card, target)
     ability = card.attacke
@@ -308,6 +324,34 @@ def stack_targets(lobby, pid, ability):
     return [index for _, index in sorted(result)]
 
 
+def lock_impact(lobby, owner, card, caster):
+    """Value the plays a lock can deny in this matchup, after the reveal."""
+    ability = card.attacke
+    if eng.is_konter_attacke(ability):
+        threats = []
+        for unit in side(lobby, caster.spieler_id):
+            for other in unit.stats.attacken:
+                flags = keys(other)
+                if eng.Passiv in flags or remaining(unit, other) == 0 or not eng.ist_konterbar(other.attacke):
+                    continue
+                if ability is eng.Einen_Schritt_voraus and not eng.is_konter_attacke(other.attacke):
+                    continue
+                if ability is eng.Bitte_extra and eng.Extra not in flags:
+                    continue
+                threats.append(ability_value(unit, other))
+        return min(100, 30 + .55 * max(threats)) if threats else 0
+    impact = ability_impact(lobby, owner, card, caster)
+    if ability is eng.Lehren and character(lobby, owner.spieler_id, 0).monster:
+        impact = expected_damage(lobby, owner, eng.AttackeBesitz(eng.Schwertschlag), caster)
+    if ability is eng.Geschwindigkeitstraining and any(
+            c.attacke in (eng.Opfer, eng.Spiegelschild) and eng.Schnell not in keys(c)
+            and remaining(owner, c) != 0 for c in owner.stats.attacken):
+        impact = 50
+    if spell_damage(ability, owner) and impact >= caster.stats.leben:
+        impact += 150
+    return max(1, impact, .5 * ability_value(owner, card))
+
+
 def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced=None):
     seen = lobby.clients[pid].spieler.atk_known
     enemy = character(lobby, 1 - pid, 0)
@@ -359,11 +403,11 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
                     continue
                 value = ability_value(owner, card)
                 if name == 'Wachsames Auge':
-                    value = ability_impact(lobby, owner, card, caster)
-                    if card.attacke.name in COUNTERS:
-                        value = 62 if any(eng.ist_konterbar(option.attacke) and eng.Passiv not in keys(option)
-                                          for option in caster.stats.attacken) else 18
+                    value = lock_impact(lobby, owner, card, caster)
                     if getattr(card, 'watch_lock_stamp', None) == card.last_used and card.last_used > lobby.turntime:
+                        value *= .25
+                    elif any(key.category == 1 and 2 * key.value + card.last_used // 5 > lobby.turntime // 5 + 2
+                             for key in card_keys):
                         value *= .25
                 if name in ('Schnell', 'Schneller', 'Geschwindigkeitstraining', 'Lebenslehre'):
                     value = max(value, ability_impact(lobby, owner, card, enemy))
@@ -401,7 +445,7 @@ def urgent_sacrifice_targets(lobby, mage, allies):
                                        for entry in threatened)]
 
 
-def character_targets(lobby, pid, ability, second=False):
+def character_targets(lobby, pid, ability, second=False, *, opponent=False):
     name = ability.name.removesuffix(' (WIP)')
     if name in HEALING:
         allies = side(lobby, pid)
@@ -417,7 +461,9 @@ def character_targets(lobby, pid, ability, second=False):
                 return []
             return [(pid, i) for i in sorted(range(1, len(allies)), key=lambda i: allies[i].stats.leben, reverse=True)[:3]]
         targets = range(1, len(allies))
-        if ability is eng.Opfer and len(allies) > 1 and any(
+        # A player can cash in a tree even at full health. The bot's own
+        # preference to grow its grove must not hide that reply in search.
+        if ability is eng.Opfer and not opponent and len(allies) > 1 and any(
                 card.attacke is eng.Lebender_Baum for card in allies[0].stats.attacken):
             targets = urgent_sacrifice_targets(lobby, allies[0], allies)
         return [(pid, i) for i in sorted(targets, key=lambda i: allies[i].stats.leben, reverse=True)[:4]]
@@ -558,7 +604,7 @@ def meaningful_equalization(lobby, owner):
     return False
 
 
-def moves(lobby):
+def moves(lobby, *, opponent=False):
     yield None  # Passing is always a legal choice.
     pid = lobby.priority
     for index, owner in enumerate(side(lobby, pid)):
@@ -596,7 +642,7 @@ def moves(lobby):
                 first = [(target, ability_slot) for _, target, ability_slot in
                          ability_targets(lobby, pid, name, friendly, copy_owner)[:4]]
             elif t1:
-                first = [(target, None) for target in character_targets(lobby, pid, ability)]
+                first = [(target, None) for target in character_targets(lobby, pid, ability, opponent=opponent)]
             else:
                 first = [(None, None)]
             stack = stack_targets(lobby, pid, ability) if ts else [None]
@@ -692,6 +738,11 @@ def clone(lobby):
     # All ability and keyword definitions are immutable. Keeping their identities
     # also preserves the engine's passive and cooldown rules across simulations.
     memo = CONSTANTS.copy()
+    # Resolved history is read-only. Keep indices stable for live counters
+    # without recursively copying every past target on each search branch.
+    for entry in lobby.stack.attacken:
+        if entry.ausgeführt:
+            memo[id(entry)] = entry
     profile = getattr(lobby, 'practice_profile', None)
     if profile is not None:
         # Hypothetical moves never write to the session's learned history.
@@ -766,7 +817,16 @@ def belief(lobby, pid, rng, sample):
             guesses.append(card)
         fingerprints.add((card.name, card.type))
 
-    claims = iter(guesses)
+    # Infer slot counts from public passives and reveals. Never inspect a
+    # hidden card's type. A full core leaves only skirmishes to predict.
+    missing = len(enemy.stats.attacken) - len(visible)
+    skirmish_slots = min(missing, max(0, 3 * skirmishes - sum(card.attacke.type == 1 for card in visible)))
+    core_slots = max(0, missing - skirmish_slots)
+    filler = (eng.Sandsturm, eng.Heilung2, eng.Einen_Schritt_voraus) if sample else (
+        eng.Einen_Schritt_voraus, eng.Wachsames_Auge2, eng.Grüne_Karte)
+    guesses.extend(card for card in filler if (card.name, card.type) not in fingerprints)
+    claims = iter([card for card in guesses if card.type == 0][:core_slots]
+                  + [card for card in guesses if card.type == 1][:skirmish_slots])
     # Keep every revealed card in its live slot. Move targets computed before
     # projection must still identify the same object when a branch is simulated.
     enemy.stats.attacken = [card if id(card) in known else eng.AttackeBesitz(next(claims, UNKNOWN_CARD))
@@ -913,7 +973,7 @@ def locked_value(lobby, owner, card, target):
         return 0
     own_turn = eng.is_my_turn(lobby, owner)
     turns = min(2, (card.last_used - lobby.turntime) / 10 + (.15 if own_turn else 0))
-    value = max(ability_impact(lobby, owner, card, target), .60 * ability_value(owner, card))
+    value = lock_impact(lobby, owner, card, target)
     return .42 * turns * min(125, value)
 
 
@@ -975,7 +1035,7 @@ def position(lobby, pid, snow, meadow):
         elif name == 'Zyklus des Lebens' and mage.gy:
             score += 15 + 8 * min(4, len(mage.gy))
         elif card.attacke is eng.Opfer and left != 0:
-            score += min(220, .97 * sacrifice_value(lobby, pid))
+            score += sacrifice_reserve(mage, card)
     repeatable, fast, extras, next_slot = attack_pressure(lobby, mage, enemy, meadow)
     score += .60 * repeatable + .21 * fast + .33 * extras
     round_damage = repeatable + extras
@@ -1041,7 +1101,13 @@ def evaluate(lobby, pid):
         return (10000 - lobby.turntime) * (1 if lobby.winner == lobby.clients[pid].spieler.name else -1)
     snow = count_passive(lobby, eng.Schneesturm)
     meadow = count_passive(lobby, eng.Grüne_Wiese)
-    return position(lobby, pid, snow, meadow) - position(lobby, 1 - pid, snow, meadow)
+    score = position(lobby, pid, snow, meadow) - position(lobby, 1 - pid, snow, meadow)
+    # Growing armies can exceed the terminal score in raw HP. Reserve the
+    # mate range for positions where the engine actually declared a winner.
+    if abs(score) <= 4000:
+        return score
+    excess = abs(score) - 4000
+    return (1 if score > 0 else -1) * (4000 + 4500 * excess / (4500 + excess))
 
 
 class SearchExpired(Exception):
@@ -1107,10 +1173,10 @@ def prepare_scaling_hit(lobby, best, ranked):
     return best
 
 
-def candidate_moves(lobby, limit):
+def candidate_moves(lobby, limit, *, opponent=False):
     # Give a monster or an alternate ability a chance on a crowded board even
     # when the first few spells each have several legal targets.
-    legal = moves(lobby)
+    legal = moves(lobby, opponent=opponent)
     first = next(legal)
     groups = [list(group) for _, group in groupby(islice(legal, 240), key=lambda move: (move.owner, move.slot))]
     prioritized = (move for layer in zip_longest(*groups) for move in layer if move is not None)
@@ -1141,6 +1207,89 @@ def reaction_score(immediate, confirmed):
     if abs(immediate) >= 9000:
         return confirmed
     return .18 * immediate + .82 * confirmed
+
+
+def training_payoff(lobby):
+    """Credit a whole slot saved by training before a short damage race."""
+    mage = character(lobby, lobby.priority, 0)
+    enemy = character(lobby, 1 - lobby.priority, 0)
+    attacks = [card for card in mage.stats.attacken
+               if remaining(mage, card) is None and not keys(card) & {eng.Extra, eng.Passiv}
+               and spell_damage(card.attacke, mage)]
+    if not attacks or enemy.stats.spiegelschilder or any(unit.stats.spott for unit in enemy.monster):
+        return 0
+    # Called on a projected hand only. Each remaining Ruhe affects every hit.
+    reduction = 30 * sum(remaining(enemy, c) or 0 for c in enemy.stats.attacken if c.attacke is eng.Ruhe)
+
+    def damage(bonus):
+        return max(expected_damage(lobby, mage, c, enemy, prepared=False, bonus=bonus - reduction)
+                   for c in attacks)
+
+    hit, trained = damage(0), damage(getattr(eng, 'HARTES_TRAINING_RAGE', 15))
+    if trained <= hit or hit >= enemy.stats.leben:
+        return 0
+    health = enemy.stats.leben
+    if any(c.attacke is eng.Opfer and eng.Schnell in keys(c) for c in enemy.stats.attacken):
+        # Budget for two successive sacrifices, including the first shared buff.
+        fuel = sorted((unit.stats.leben for unit in enemy.monster), reverse=True)
+        if fuel:
+            health += fuel[0] + (sum(fuel[:2]) if len(fuel) > 1 else 0)
+    casts = (health + trained - 1) // trained
+    if casts > 3 or (casts + 1) * hit >= health:
+        return 0
+    incoming = sum(attack_pressure(lobby, unit, mage, 0)[0] for unit in side(lobby, enemy.spieler_id))
+    if mage.stats.leben <= casts * incoming or (hasattr(eng, 'ability_target_owner') and lobby.turntime + 10 * casts >= 250):
+        return 0
+    # Finishing a round sooner also denies a round of return damage.
+    return trained + min(trained, incoming)
+
+
+def expiring_attack(lobby, move):
+    """A repeatable attack whose slot cannot carry a useful Fast action."""
+    if move is None or lobby.reaktion or lobby.turntime % 5 != 2:
+        return False
+    pid = lobby.priority
+    owner = character(lobby, pid, move.owner)
+    card = owner.stats.attacken[move.slot]
+    if card.attacke is eng.Sandsturm:
+        if any(unit.stats.geheimnisse or unit.stats.spiegelschilder for unit in side(lobby, 1 - pid)):
+            return False
+        target = character(lobby, 1 - pid, 0)
+    elif move.first is not None:
+        target = character(lobby, *move.first)
+    else:
+        return False
+    if (target.spieler_id == pid or target.stats.geheimnisse or target.stats.spiegelschilder
+            or target.stats.letzte_chancen):
+        return False
+    keywords = keys(card)
+    if (eng.Extra in keywords or remaining(owner, card) is not None
+            or any(key.category == 1 for key in keywords) or card.attacke is eng.Seelenschlag):
+        return False
+    if not expected_damage(lobby, owner, card, target) or count_passive(lobby, eng.Schneesturm):
+        return False
+    enemy = character(lobby, 1 - pid, 0)
+    if any(c.attacke is eng.Spiegelschild and eng.Schnell in keys(c) and remaining(enemy, c) != 0
+           for c in character(lobby, pid, 0).atk_known):
+        return False
+    for other in owner.stats.attacken:
+        flags = keys(other)
+        if (eng.Schnell in flags and not flags & {eng.nicht_Schnell, eng.Passiv}
+                and (eng.Extra not in flags or other.attacke in (eng.Schnell_Atk, eng.Schneller))
+                and remaining(owner, other) != 0):
+            return False
+    return True
+
+
+def preferred_move(scores, expiring):
+    best = max(scores, key=scores.get)
+    if best is not None or scores[None] >= 9000:
+        return best
+    # Retain pass in the search for lethal replies and useful reactions.
+    # A quiet turn cannot deny the other player a proactive play next turn.
+    if any(scores.get(move, -10000) > -9000 for move in expiring):
+        return max((move for move in scores if move is not None), key=scores.get)
+    return None
 
 
 @dataclass
@@ -1194,7 +1343,7 @@ class Search:
         if not depth or lobby.phase != 2 or not lobby.reaktion:
             return entry.score, entry.settled
         if entry.replies is None:
-            legal = candidate_moves(lobby, 14)
+            legal = candidate_moves(lobby, 14, opponent=lobby.priority != self.pid)
             entry.replies = await self.outcomes(lobby, legal) if len(legal) > 1 else []
         responses = entry.replies
         if not responses:
@@ -1214,7 +1363,7 @@ class Search:
             self.check_time()
             if board.phase != 2 or board.turntime >= horizon:
                 return evaluate(board, self.pid)
-            legal = candidate_moves(board, 14)
+            legal = candidate_moves(board, 14, opponent=board.priority != self.pid)
             if len(legal) > 1:
                 break
             self.seed_branch(board)
@@ -1275,6 +1424,7 @@ async def choose_move(lobby, seconds=.70):
     candidates = candidate_moves(lobby, 48)
     if len(candidates) == 1:
         return None
+    expiring = {move for move in candidates if expiring_attack(lobby, move)}
     actual_random = random.getstate()
     seed = lobby.turntime * 521 + sum(len(unit.stats.attacken) for unit in side(lobby, pid))
     rng = random.Random(seed)
@@ -1286,7 +1436,7 @@ async def choose_move(lobby, seconds=.70):
         for start in range(0, len(candidates), 5):
             ranked.extend(await search.outcomes(first, candidates[start:start + 5]))
             if ranked:
-                best = max(ranked, key=lambda row: row.score).move
+                best = preferred_move({row.move: row.score for row in ranked}, expiring)
         if not ranked:
             return None
         ranked.sort(key=lambda row: row.score, reverse=True)
@@ -1295,19 +1445,32 @@ async def choose_move(lobby, seconds=.70):
         for outcome in finalists:
             score, settled = await search.stack_reply(outcome, 1)
             visible[outcome.move] = reaction_score(outcome.score, score), settled
-        best = max(visible, key=lambda move: visible[move][0])
+        best = preferred_move({move: row[0] for move, row in visible.items()}, expiring)
 
         projected = belief(lobby, pid, rng, 1)
+        mage = character(lobby, pid, 0)
+        training = next((move for move in visible if move and move.owner == 0
+                         and mage.stats.attacken[move.slot].attacke is eng.Hartes_Training), None)
+        payoff = blend_worlds(training_payoff(first), training_payoff(projected)) if training else 0
         alternatives = await search.outcomes(projected, list(visible))
         replies = {}
         for outcome in alternatives:
             score, settled = await search.stack_reply(outcome, 1)
             replies[outcome.move] = reaction_score(outcome.score, score), settled
-        combined = {move: blend_worlds(visible[move][0], replies[move][0]) for move in replies}
+
+        def race_scores(scores):
+            # Apply once per completed depth. Never reward a countered setup.
+            if payoff and training in scores and abs(scores[training]) < 9000 and all(
+                    character(lines[training][1], pid, 0).stats.wut > mage.stats.wut
+                    for lines in (visible, replies)):
+                return {**scores, training: min(8999, scores[training] + payoff)}
+            return scores
+
+        combined = race_scores({move: blend_worlds(visible[move][0], replies[move][0]) for move in replies})
         if not combined:
             best = prepare_scaling_hit(lobby, best, ranked)
             return prioritize_early_removal(lobby, best, candidates)
-        best = max(combined, key=combined.get)
+        best = preferred_move(combined, expiring)
 
         # Search deeper only when every finalist can be compared at that depth.
         # Charge the same two game windows to both acting and reserving a slot.
@@ -1323,11 +1486,12 @@ async def choose_move(lobby, seconds=.70):
             visible[move] = reaction_score(first.score, settled_first[0]), settled_first[1]
             replies[move] = reaction_score(second.score, settled_second[0]), settled_second[1]
         combined = {move: blend_worlds(visible[move][0], replies[move][0]) for move in contenders}
-        best = max(combined, key=combined.get)
+        planned = race_scores(combined)
+        best = preferred_move(planned, expiring)
         if combined[best] >= 9000:
             return best
 
-        contenders = sorted(combined, key=combined.get, reverse=True)[:3]
+        contenders = sorted(planned, key=planned.get, reverse=True)[:3]
         if None in combined and None not in contenders:
             contenders.append(None)
         horizon = (lobby.turntime // 5 + 2) * 5 + 3
@@ -1339,9 +1503,12 @@ async def choose_move(lobby, seconds=.70):
                     continue
                 main_line = await search.forecast(visible[move][1], horizon, depth)
                 other_line = await search.forecast(replies[move][1], horizon, depth)
-                future = blend_worlds(max(-750, min(750, main_line)), max(-750, min(750, other_line)))
+                # Bound the change relative to the position being searched.
+                # Absolute clipping makes all plays look alike at high HP.
+                current = combined[move]
+                future = current + max(-750, min(750, blend_worlds(main_line, other_line) - current))
                 forward[move] = .40 * combined[move] + .60 * future
-            best = max(forward, key=forward.get)
+            best = preferred_move(race_scores(forward), expiring)
     except SearchExpired:
         pass
     finally:
