@@ -105,9 +105,16 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
             bot.atk_known.append(human.stats.attacken[0])
             await bridge.dispatch(0, 'resign')
             self.assertEqual(bridge.game.practice_profile['matches'][0]['seen'], ['Schwertschlag'])
+            seed = json.loads(await bridge.call('practice_rematch_seed', {}))
             await bridge.dispatch(0, 'rematch')
             self.assertEqual(bridge.game.practice_profile['bids'], [20, 30])
             self.assertEqual(len(bridge.game.practice_profile['matches']), 1)
+            with patch.multiple(bridge, game=None, picks={}, practice=False):
+                await bridge.start(**seed)
+                self.assertEqual(bridge.game.practice_profile['bids'], [20, 30])
+                self.assertEqual(len(bridge.game.practice_profile['matches']), 1)
+                self.assertEqual(bridge.picks[1]['practice_rotation'][:-1],
+                                 seed['previous_bot_loadout']['practice_rotation'])
 
     async def test_spam_gets_an_extra_cast_without_spending_its_normal_slot(self):
         duel, _, bot = game(ext)
@@ -156,6 +163,42 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
                 await completed_bot.apply(duel, move)
                 await ext.passen(duel)
                 self.assertEqual((human.stats.leben, bot.stats.atk_eingesetzt), (500 - damage, (True, False)))
+
+    async def test_bot_keeps_pressure_after_both_bursts_against_trees(self):
+        duel, human, bot = game(ext)
+        duel.turntime, duel.atkmod, duel.healmod = 22, -30, -30
+        human.stats.leben, bot.stats.leben, bot.stats.maxLeben = 100, 400, 400
+        bot.stats.wut, bot.stats.n_attacken, bot.stats.atk_eingesetzt = 20, 6, (True, False)
+        core, _ = completed_bot.BUILDS[11]
+        bot.stats.attacken = [ext.AttackeBesitz(getattr(ext, key)) for key in core]
+        for card in bot.stats.attacken:
+            if card.attacke in (ext.Letzter_Wille, ext.Wut, ext.Feurige_Waffen):
+                card.n_used, card.last_used = 2, 15
+        human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Lebender_Baum, ext.Lehren, ext.Opfer,
+                                                          ext.Immer_vorbereitet, ext.Ruhe, ext.Geschwindigkeitstraining)))
+        tree, _, sacrifice, prepared, calm, speed = human.stats.attacken
+        tree.n_used, tree.last_used = 1, 0
+        calm.n_used, calm.last_used = 1, 10
+        bot.atk_known = [tree, prepared, calm]
+        for player in (human, bot):
+            player.stop_start = player.stop_end = player.stop_react = True
+        ext.monster(duel, human, 0, 150)
+        await ext.attacke_einsetzen(duel, human, speed, t_1=human, t_atk=sacrifice)
+        for _ in range(72):
+            if duel.phase == 3:
+                break
+            if duel.priority == 1:
+                await completed_bot.apply(duel, await completed_bot.choose_move(duel))
+            elif (human.stats.leben <= 70 and human.monster and completed_bot.can_play(duel, human, sacrifice)
+                  and any(not action.ausgeführt and action.t_1 is human for action in duel.stack.attacken)):
+                await ext.attacke_einsetzen(duel, human, sacrifice, t_1=human.monster[0])
+            elif duel.turntime % 5 == 2 and not duel.reaktion and completed_bot.can_play(duel, human, tree):
+                await ext.attacke_einsetzen(duel, human, tree)
+            else:
+                await ext.passen(duel)
+        self.assertEqual(duel.winner, bot.name)
+        self.assertGreaterEqual(sum(action.attacke is ext.Verrat and action.owner is bot and action.ausgeführt == 1
+                                    for action in duel.stack.attacken), 2)
 
     async def test_bot_distinguishes_an_idle_tree_from_revealed_sacrifice_fuel(self):
         for support, expected in ((ext.Heilung, (0, 0)), (ext.Opfer, (0, 1))):
