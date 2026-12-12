@@ -1,0 +1,3 @@
+export function newClock(turn){return {turn,remaining:[120000,120000],glasses:[3,3],pid:null,since:0};}
+export function settleClock(c,now){if(!c||c.pid===null)return false;const p=c.pid;let elapsed=Math.max(0,now-c.since),used=false;c.since=now;while(elapsed>=c.remaining[p]&&c.remaining[p]>0){elapsed-=c.remaining[p];if(c.glasses[p]>0){c.glasses[p]--;c.remaining[p]=120000;used=true;}else{c.remaining[p]=0;return used;}}c.remaining[p]=Math.max(0,c.remaining[p]-elapsed);return used;}
+export function clockWindow(c,state,pid,now){if(state.phase!==2)return state.phase<2?null:(c?{...c,pid:null}:null);if(!c)c=newClock(state.turn);settleClock(c,now);if(c.turn!==state.turn){c.turn=state.turn;c.remaining=[120000,120000];}c.pid=pid;c.since=now;return c;}
