@@ -122,7 +122,10 @@ class Client:
             state['mind_control_targets'] = mind_control_targets
         result = await js.choose(self.pid,kind,json.dumps(state,ensure_ascii=False))
         if result is None: raise ValueError('Selection cancelled')
-        return json.loads(str(result))
+        value = json.loads(str(result))
+        if isinstance(value, dict) and value.get('clock_timeout'):
+            self.pending_secret_target = state.get('target_secret')
+        return value
     async def getcharactertarget(self):
         if practice and self.pid == 1:
             return await self.bot_targets().getcharactertarget()
@@ -130,6 +133,8 @@ class Client:
         self.character_asks += 1
         result = await self.choose('character-optional' if optional else 'character')
         if result is None: return None
+        if isinstance(result, dict) and result.get('clock_timeout'):
+            return None if optional else await self.bot_targets().getcharactertarget()
         return resolve_char(result)
     async def getatktarget(self, friendly_ability_pid=None, *, copy_owner=None, mind_control_targets=None):
         if friendly_ability_pid is None:
@@ -149,6 +154,8 @@ class Client:
             if not choices:
                 raise ValueError('Choose an ability of the casting character without a limited-use or Super keyword.')
             result = await self.choose('copy-ability', choices)
+        if isinstance(result, dict) and result.get('clock_timeout'):
+            return await self.bot_targets().getatktarget(friendly_ability_pid, copy_owner=copy_owner, mind_control_targets=mind_control_targets)
         char = resolve_char(result['char'])
         if friendly_ability_pid is not None and char.spieler_id != friendly_ability_pid:
             raise ValueError('Choose one of the casting side’s abilities.')
@@ -168,7 +175,10 @@ class Client:
     async def getstacktarget(self):
         if practice and self.pid == 1:
             return await self.bot_targets().getstacktarget()
-        idx = int(await self.choose('stack'))
+        result = await self.choose('stack')
+        if isinstance(result, dict) and result.get('clock_timeout'):
+            return await self.bot_targets().getstacktarget()
+        idx = int(result)
         if idx<0 or idx>=len(game.stack.attacken) or game.stack.attacken[idx].ausgeführt != 0:
             raise ValueError('Select an unresolved ability on the stack.')
         return idx
