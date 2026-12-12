@@ -1,6 +1,7 @@
 import {icon,art,portrait,mages} from './art.js';
 import {fighter,monsterArt,creatureKind} from './scene.js';
 import {builds} from './comps.js';
+import {settleClock,clockWindow} from './turn-clock.js';
 
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
@@ -11,20 +12,19 @@ let py=null,loadedMode=null,enginePromise=null,realtime=null,roomChannel=null,pr
 const pendingRPC=new Map(),seenRPC=new Map();
 let resumeTargetChoice=null;
 const duelBusy=()=>S.busy||S.guestChoicePending||resumeTargetChoice!==null;
-function newClock(turn){return {turn,remaining:[120000,120000],glasses:[3,3],pid:null,since:0};}
-function settleClock(c,now){if(!c||c.pid===null)return false;const p=c.pid;let elapsed=Math.max(0,now-c.since),used=false;c.since=now;while(elapsed>=c.remaining[p]&&c.remaining[p]>0){elapsed-=c.remaining[p];if(c.glasses[p]>0){c.glasses[p]--;c.remaining[p]=120000;used=true;}else{c.remaining[p]=0;return used;}}c.remaining[p]=Math.max(0,c.remaining[p]-elapsed);return used;}
-function clockWindow(c,state,pid,now){if(state.phase!==2)return state.phase<2?null:(c?{...c,pid:null}:null);if(!c)c=newClock(state.turn);settleClock(c,now);if(c.turn!==state.turn){c.turn=state.turn;c.remaining=[120000,120000];}c.pid=pid;c.since=now;return c;}
 let clockPassPending=false;
 const clockHost=()=>!S.isOnline||S.isHost;
-function setClockWindow(state,pid){S.clock=clockWindow(S.clock,state,pid,Date.now());}
-function pauseClock(){if(S.clock){settleClock(S.clock,Date.now());S.clock.pid=null;}}
+function setClockWindow(state,pid){S.clock=clockWindow(S.clock,state,pid,Date.now());if(!S.clock&&S.isHost)try{sessionStorage.removeItem('osja-live-clock');}catch{}}
+function pauseClock(){if(S.clock){settleClock(S.clock,Date.now());S.clock.pid=null;persistClock();}}
 function clockSnapshot(){if(!S.clock)return null;settleClock(S.clock,Date.now());const {turn,remaining,glasses,pid}=S.clock;return {turn,remaining:[...remaining],glasses:[...glasses],pid};}
+let lastClockPersist=0;
+function persistClock(){if(!S.isOnline||!S.isHost||!S.session||!S.clock)return;try{sessionStorage.setItem('osja-live-clock',JSON.stringify({room:S.session.room,clock:clockSnapshot()}));}catch{}}
 function acceptClock(clock){S.clockView=clock?{...clock,received:Date.now()}:null;}
 function publishClock(){const clock=clockSnapshot();if(S.isOnline&&S.isHost&&S.guest)whisper({type:'clock',clock}).catch(()=>{});}
 function displayedClock(){if(clockHost())return clockSnapshot();const c=S.clockView;if(!c)return null;const predicted={...c,remaining:[...c.remaining],glasses:[...c.glasses],since:c.received};settleClock(predicted,Date.now());return predicted;}
 function clockMarkup(p){return '<span class="turn-clock" data-clock-pid="'+p.pid+'" aria-label="Turn time"></span> <span class="hourglasses" data-glasses-pid="'+p.pid+'"></span>';}
-function paintClock(){const c=displayedClock();for(const el of $('[data-clock-pid]')){const p=Number(el.dataset.clockPid),seconds=Math.ceil((c?.remaining[p]??120000)/1000);el.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');el.classList.toggle('clock-low',seconds<=15);el.classList.toggle('clock-running',c?.pid===p);}for(const el of $('[data-glasses-pid]')){const n=c?.glasses[Number(el.dataset.glassesPid)]??3;el.innerHTML=Array.from({length:3},(_,i)=>'<span class="'+(i<n?'':'spent')+'" aria-hidden="true">⌛</span>').join('');el.title=n+' of 3 hourglasses remaining';el.setAttribute('aria-label',el.title);}}
-function clockTick(){if(S.state?.phase!==2)return;if(clockHost()&&S.clock){const spent=settleClock(S.clock,Date.now());if(spent)publishClock();const p=S.clock.pid;if(p!==null&&S.clock.remaining[p]===0){if(S.clockTimeout){const timeout=S.clockTimeout;S.clockTimeout=null;timeout();}else if(!duelBusy()&&!clockPassPending&&(!S.isOnline||S.onlinePeer)&&S.state.priority===p){const turn=S.clock.turn;clockPassPending=true;const task=async()=>{try{if(S.state?.phase===2&&S.state.turn===turn&&S.state.priority===p&&S.clock?.remaining[p]===0)await executeHost(p,'pass');if(!S.isOnline)await pumpBot();}catch(e){toast(cleanError(e));}finally{clockPassPending=false;}};hostQueue=hostQueue.then(task,task);}}}paintClock();}
+function paintClock(){const c=displayedClock();for(const el of $$('[data-clock-pid]')){const p=Number(el.dataset.clockPid),seconds=Math.ceil((c?.remaining[p]??120000)/1000);el.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');el.classList.toggle('clock-low',seconds<=15);el.classList.toggle('clock-running',c?.pid===p);}for(const el of $$('[data-glasses-pid]')){const n=c?.glasses[Number(el.dataset.glassesPid)]??3;if(el.dataset.count!==String(n)){el.dataset.count=String(n);el.innerHTML=Array.from({length:3},(_,i)=>'<span class="'+(i<n?'':'spent')+'" aria-hidden="true">⌛</span>').join('');}el.title=n+' of 3 hourglasses remaining';el.setAttribute('aria-label',el.title);}}
+function clockTick(){if(S.state?.phase!==2&&!S.clockTimeout)return;if(clockHost()&&S.clock){const spent=settleClock(S.clock,Date.now());if(spent)publishClock();if(spent||Date.now()-lastClockPersist>=1000){lastClockPersist=Date.now();persistClock();}const p=S.clock.pid;if(p!==null&&S.clock.remaining[p]===0){if(S.clockTimeout){const timeout=S.clockTimeout;S.clockTimeout=null;timeout();}else if(!duelBusy()&&!clockPassPending&&(!S.isOnline||S.onlinePeer)&&S.state.priority===p){const turn=S.clock.turn;clockPassPending=true;const task=async()=>{try{if(S.state?.phase===2&&S.state.turn===turn&&S.state.priority===p&&S.clock?.remaining[p]===0)await executeHost(p,'pass');if(!S.isOnline)await pumpBot();}catch(e){toast(cleanError(e));}finally{clockPassPending=false;}};hostQueue=hostQueue.then(task,task);}}}paintClock();}
 setInterval(clockTick,200);
 const labels={Schnell:'Fast',Extra:'Extra',Passiv:'Passive',Einmalig:'Once',Zweimalig:'Twice',Dreimalig:'3 uses',Super2:'Super 2',Super3:'Super 3','nicht Schnell':'Slow','kein Schaden':'No damage','nicht konterbar':'Uncounterable','nicht veränderbar':'Fixed damage'};
 const descriptions={
@@ -127,7 +127,7 @@ function abilityCounters(a,context){
 }
 function card(a,context='hand',i=0){
   const keys=a.keywords||[],chosen=(a.type===1?S.skirmishes:S.picks).has(a.key),passive=keys.includes('Passiv');
-  const playable=context==='hand'&&a.available&&!duelBusy()&&(!S.isOnline||S.onlinePeer);
+  const playable=context==='hand'&&a.available&&(displayedClock()?.remaining[S.state?.viewer]??1)>0&&!duelBusy()&&(!S.isOnline||S.onlinePeer);
   const counters=abilityCounters(a,context);
   const status=passive?'Always active':a.available?'Ready to play':a.limit&&a.used>=a.limit?'Uses spent':'Timing / cooldown';
   return `<button class="ability-card ${context==='inspect'?'inspected-card':''} ${counters.overlay?'cooldown-locked':''} ${playable?'playable':''} ${context==='hand'&&!a.available?'unavailable':''} ${context==='deck'&&chosen?'chosen':''}" data-context="${context}" data-key="${escape(a.key||'')}" data-ab="${a.ab_id||''}" data-type="${a.type}" title="${context==='hand'||context==='inspect'?'':escape(description(a)+(keys.length?'\n'+keys.map(k=>labels[k]||k).join(' · '):''))}" data-preview-name="${escape(nameOf(a))}" data-preview-text="${escape(description(a))}" data-preview-keys="${escape(JSON.stringify(keys))}" data-preview-status="${escape(counters.status)}" aria-label="${escape(nameOf(a))}${counters.status?', '+escape(counters.status):''}${context==='deck'?(chosen?', selected':', select ability'):''}">
@@ -590,7 +590,7 @@ async function loadEngine(selectedMode='completed'){
 async function pyCall(method,args={}){py.globals.set('_osja_request',JSON.stringify([method,args]));return JSON.parse(await py.runPythonAsync('await bridge.call(*json.loads(_osja_request))'));}
 window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
   const state=JSON.parse(stateJSON);
-  setClockWindow(state,pid);
+  setClockWindow(state,pid);S.clockChoicePid=pid;
   state.clock=clockSnapshot();
   const cancelCast=!!S.castStart&&S.castStart.pid===pid&&S.castStart.length===state.stack.length&&!state.target_secret;
   try {
@@ -602,7 +602,7 @@ window.osjaBridge={choose:async(pid,kind,stateJSON)=>{
     return await answer;
   }
   renderState(state);const choice=chooseUI(kind,state);S.clockTimeout=()=>{if(cancelCast)S.cancelChoice?.();else S.finishTimedChoice?.();};return JSON.stringify(await choice);
-  }finally{S.clockTimeout=null;pauseClock();publishClock();}
+  }finally{S.clockTimeout=null;S.clockChoicePid=null;pauseClock();publishClock();}
 }};
 function chooseUI(kind,state,promptId){
   return new Promise((resolve,reject)=>{
@@ -638,7 +638,7 @@ function chooseUI(kind,state,promptId){
     const review='<button type="button" class="button secondary" id="review-board">Review board</button>';
     const skip=kind==='character-optional'?'<button class="button secondary" id="skip-target">Skip second target</button>':'';
     function showPicker(){
-      openModal('target',modalHeader(title,subtitle,false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${review}${skip}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
+      openModal('target',modalHeader(title,subtitle+(subtitle?' · ':'')+clockMarkup({pid:state.viewer}),false)+`<div class="modal-body target-modal-body"><div class="target-options">${content}</div><div class="modal-footer">${review}${skip}<button class="button secondary" id="cancel-target">Cancel ability</button></div></div>`);
       const options=promptId?new Map():null;
       function bind(button,id,choose,owner){
         button.onclick=choose;
@@ -659,7 +659,7 @@ function chooseUI(kind,state,promptId){
       });
       bind($('#cancel-target'),'cancel',()=>S.cancelChoice());
       if($('#skip-target'))bind($('#skip-target'),'skip',()=>finish(null));
-      if(promptId)S.targetControl={promptId,title,secret,options};
+      if(promptId)S.targetControl={promptId,title,secret,options};paintClock();
       $('#review-board').onclick=()=>{
         $('#modal').close();S.modalType=null;
         if(S.view!=='arena')showView('arena');
@@ -707,7 +707,8 @@ async function savePracticeMemory(){
 }
 async function executeHost(pid,action,data={}){
   if(S.isOnline&&S.gameStarted&&!S.onlinePeer&&!['flags','resign'].includes(action))throw new Error('Wait for your opponent to reconnect.');
-  pauseClock();if(action==='play'&&S.clock?.remaining[pid]===0){setClockWindow(S.state,pid);throw new Error('Your turn time has expired.');}
+  if(action==='play'&&S.state?.priority===pid&&S.clock){settleClock(S.clock,Date.now());if(S.clock.remaining[pid]===0)throw new Error('Your turn time has expired.');}
+  pauseClock();publishClock();if(action==='bot'&&S.clock?.remaining[pid]===0)action='pass';
   S.castStart=action==='play'?{pid,length:S.state?.stack.length}:null;
   S.busy=true;if(S.state)renderState(S.state);
   const saved=await pyCall('checkpoint');
@@ -724,7 +725,7 @@ async function perform(action,data={},fromSiteTool=false){
     if(S.isOnline&&!S.isHost){
       if(!S.onlinePeer)throw new Error('The host is reconnecting. Your duel will resume.');
       const id=crypto.randomUUID();
-      const timeout=fromSiteTool?180000:30000;
+      const timeout=['play','pass','bid'].includes(action)?1200000:(fromSiteTool?180000:30000);
       const reply=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pendingRPC.delete(id);reject(new Error('The host has not confirmed this action. Reconnect before trying again.'));},timeout);pendingRPC.set(id,{resolve,reject,timer});});
       await roomChannel.publish('rpc',{id,action,data});await reply;
     }else{
@@ -782,12 +783,13 @@ async function connectOnline(session,resuming=false){
   await privateChannel.subscribe('packet',handlePacket);
   if(S.isHost){
     setConnection('Preparing room');await loadEngine(session.mode);
-    if(resuming){try{const saved=JSON.parse(sessionStorage.getItem('osja-checkpoint'));if(saved?.room===session.room){await pyCall('restore',saved.graph);S.clock=saved.clock?{...saved.clock,pid:null,since:Date.now()}:null;S.guest=saved.guest;S.peerMage=validMage(S.guest?.mage);S.gameStarted=true;await syncState();}}catch(e){toast('The last checkpoint could not be restored. Create a fresh room.');}}
+    if(resuming){try{const saved=JSON.parse(sessionStorage.getItem('osja-checkpoint'));if(saved?.room===session.room){await pyCall('restore',saved.graph);S.clock=saved.clock?{...saved.clock,pid:null,since:Date.now()}:null;try{const live=JSON.parse(sessionStorage.getItem('osja-live-clock')||'null');if(S.clock&&live?.room===session.room&&live.clock){const c=live.clock;if(c.turn===S.clock.turn)S.clock={...c,pid:null,since:Date.now()};else S.clock.glasses=S.clock.glasses.map((n,i)=>Math.min(n,c.glasses[i]));}}catch{}S.guest=saved.guest;S.peerMage=validMage(S.guest?.mage);S.gameStarted=true;await syncState();}}catch(e){toast('The last checkpoint could not be restored. Create a fresh room.');}}
     await roomChannel.subscribe('hello',async message=>{
       if(!message.clientId?.startsWith('guest-'))return;
       // Rejoining a target prompt must not queue behind the action awaiting it.
       if(S.guest?.id===message.clientId&&S.waitingChoice){
         S.onlinePeer=true;
+        if(S.clock&&S.clockChoicePid!=null){S.clock.pid=S.clockChoicePid;S.clock.since=Date.now();S.waitingChoice.state.clock=clockSnapshot();}
         await whisper({type:'welcome',hostId:session.id,mode:session.mode,mage:myMage()});
         await whisper(S.waitingChoice);
         return;
@@ -810,7 +812,7 @@ async function connectOnline(session,resuming=false){
     });
     await roomChannel.subscribe('answer',message=>{if(message.clientId!==S.guest?.id||message.data?.id!==S.remoteChoice?.id)return;if(message.data.cancelled)S.remoteChoice.reject(new Error('Ability cancelled.'));else S.remoteChoice.resolve(message.data.result);});
   }
-  await roomChannel.presence.subscribe(()=>{roomChannel.presence.get().then(members=>{const id=S.isHost?S.guest?.id:S.hostId;const before=S.onlinePeer;S.onlinePeer=!!id&&members.some(m=>m.clientId===id);if(S.isHost&&S.state?.phase===2&&before!==S.onlinePeer){if(!S.onlinePeer)pauseClock();else if(!S.busy)setClockWindow(S.state,S.state.priority);publishClock();}if(S.gameStarted&&before!==S.onlinePeer)toast(S.onlinePeer?'Opponent reconnected':'Opponent disconnected');setConnection(S.onlinePeer?'Friend connected':S.gameStarted?'Opponent reconnecting':'Room '+session.room,!S.onlinePeer&&S.gameStarted);if(S.gameStarted&&S.state)renderState(S.state);updateDisconnect();}).catch(()=>{});});
+  await roomChannel.presence.subscribe(()=>{roomChannel.presence.get().then(members=>{const id=S.isHost?S.guest?.id:S.hostId;const before=S.onlinePeer;S.onlinePeer=!!id&&members.some(m=>m.clientId===id);if(S.isHost&&S.state?.phase===2&&before!==S.onlinePeer){if(!S.onlinePeer)pauseClock();else if(S.clockTimeout&&S.clock&&S.clockChoicePid!=null){S.clock.pid=S.clockChoicePid;S.clock.since=Date.now();}else if(!S.busy)setClockWindow(S.state,S.state.priority);publishClock();}if(S.gameStarted&&before!==S.onlinePeer)toast(S.onlinePeer?'Opponent reconnected':'Opponent disconnected');setConnection(S.onlinePeer?'Friend connected':S.gameStarted?'Opponent reconnecting':'Room '+session.room,!S.onlinePeer&&S.gameStarted);if(S.gameStarted&&S.state)renderState(S.state);updateDisconnect();}).catch(()=>{});});
   await roomChannel.presence.enter({name:session.name});
   if(S.isHost){if(!S.gameStarted){openWaiting();if(session.publicRoom!==false)await publishRoom();}else await syncState();}
   else {openWaiting();await roomChannel.publish('hello',{name:session.name,mage:myMage()});guestWaitTimer=setTimeout(()=>{if(!S.gameStarted)toast('No host response yet. Check the code and ask your friend to keep their host tab open.');},15000);}
@@ -829,9 +831,10 @@ async function handlePacket(message){
   }
   else if(packet.type==='ack'){const req=pendingRPC.get(packet.id);if(!req)return;clearTimeout(req.timer);pendingRPC.delete(packet.id);packet.ok?req.resolve():req.reject(new Error(packet.error));}
   else if(packet.type==='clock'){acceptClock(packet.clock);paintClock();}
-  else if(packet.type==='choice-timeout'){S.cancelChoice?.();}
+  else if(packet.type==='choice-timeout'){if(S.activeChoiceId===packet.id)S.cancelChoice?.();}
   else if(packet.type==='choose'){
-    if(siteToolGuest&&S.targetControl?.promptId===packet.id)return;
+    if(S.activeChoiceId===packet.id){acceptClock(packet.state.clock);paintClock();return;}
+    S.activeChoiceId=packet.id;
     S.gameStarted=true;S.guestChoicePending=true;
     acceptClock(packet.state.clock);renderState(packet.state);
     let answer;
@@ -841,6 +844,7 @@ async function handlePacket(message){
       answer={result:await choice};
     }
     catch{answer={cancelled:true};}
+    if(S.activeChoiceId===packet.id)S.activeChoiceId=null;
     await roomChannel.publish('answer',{id:packet.id,...answer});
   }
   else if(packet.type==='error'){if(siteToolGuest)S.onGuestProgress('error',packet.message);toast(packet.message);closeModal();}
@@ -958,7 +962,7 @@ function chatDuel(room){
     return {
       room,revision:guestRevision,phase:phaseNames[state.phase],connected:S.onlinePeer,
       pending:duelBusy(),turn:state.turn+1,step:state.turntime%5,active:state.active,
-      your_player:state.viewer,priority:state.priority,reaction:state.reaction,winner:state.winner,
+      your_player:state.viewer,priority:state.priority,reaction:state.reaction,winner:state.winner,clock:displayedClock(),
       actions,max_bid:actions.includes('bid')?Math.max(0,state.players[1].hp-200):undefined,
       loadouts_locked:state.picks_ready,bids_locked:state.bid_ready,
       players:state.players.map(({monsters,...player})=>({...showCharacter(player),monsters:monsters.map(showCharacter)})),
