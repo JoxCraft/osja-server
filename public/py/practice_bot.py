@@ -34,10 +34,10 @@ BUILDS = (
     # Convert secrets into repeatable damage, or equalize before adding life.
     (('Zaubertrick', 'Prestige', 'Meister_der_Magie', 'Zweite_Chance'), ()),
     (('Gleichheit', 'Verrat', 'Über_dem_Horizont', 'Metallschild'), ()),
-    # Train repeated hits and area damage, or save Wut for a five-hit burst.
+    # Train repeated hits and area damage, or burst with Wut and keep Verrat for Ruhe.
     (('Hartes_Training', 'Messerwürfe', 'Metallschild', 'Immer_vorbereitet'),
      ('Sandsturm', 'Heilung2', 'Einen_Schritt_voraus')),
-    (('Zweite_Chance', 'Verführerisches_Angebot', 'Letzter_Wille', 'Wut', 'Messerwürfe', 'Feurige_Waffen'), ()),
+    (('Zweite_Chance', 'Verführerisches_Angebot', 'Letzter_Wille', 'Wut', 'Verrat', 'Feurige_Waffen'), ()),
     # Lock key abilities, or trade damage while blocking from a reaction slot.
     (('Zweite_Chance', 'Wachsames_Auge', 'Schwertschlag', 'Metallschild'), ()),
     (('Schneesturm', 'Zwei_Wünsche', 'Konter', 'Schild_und_Schwert'), ()),
@@ -452,6 +452,23 @@ class Move:
     second: tuple | None
 
 
+def monster_main_damage(lobby, monster, target):
+    if monster.stats.atk_eingesetzt[0]:
+        return 0
+    second_chance = any(card.attacke is eng.Zweite_Chance for card in monster.stats.attacken)
+    return max((expected_damage(lobby, monster, card, target) for card in monster.stats.attacken
+                if eng.is_possible(keys(card), lobby.turntime // 5 - card.last_used // 5, card.n_used,
+                                   second_chance, True, True, True, True)), default=0)
+
+
+def removable_monster_threat(lobby, owner, card, monster, meadow):
+    if monster.stats.spiegelschilder or monster.stats.letzte_chancen:
+        return 0
+    hit = expected_damage(lobby, owner, card, monster, off_turn=True, meadow=meadow)
+    return (monster_main_damage(lobby, monster, character(lobby, owner.spieler_id, 0))
+            if hit >= monster.stats.leben else 0)
+
+
 def waits_for_later_window(lobby, owner, card):
     ability = card.attacke
     name = ability.name
@@ -490,16 +507,14 @@ def waits_for_later_window(lobby, owner, card):
         # it must already be on the schedule before the desired end phase begins.
         if ability in (eng.Schnell_Atk, eng.Schneller):
             return False
-        if not own_turn and not owner.stats.atk_eingesetzt[0]:
+        if not own_turn:
             meadow = count_passive(lobby, eng.Grüne_Wiese)
-            for other in enemy.monster:
-                # Waiting can let the unit spend a slot it would otherwise lose.
-                hit = expected_damage(lobby, owner, card, other, off_turn=True, meadow=meadow)
-                if (hit >= other.stats.leben and not other.stats.spiegelschilder
-                        and not other.stats.atk_eingesetzt[0]
-                        and any(spell_damage(action.attacke, other) for action in other.stats.attacken)):
-                    return False
-            if eng.Schnell in card.x_keywords and ability not in (eng.Über_dem_Horizont, eng.Heilung2):
+            # Waiting gives a ready monster its attack. Let search compare
+            # stopping it now with the cost of borrowing the next slot.
+            if any(removable_monster_threat(lobby, owner, card, other, meadow) for other in enemy.monster):
+                return False
+            if (not owner.stats.atk_eingesetzt[0] and eng.Schnell in card.x_keywords
+                    and ability not in (eng.Über_dem_Horizont, eng.Heilung2)):
                 return False
         if ability is eng.Ruhe and not own_turn and not owner.stats.atk_eingesetzt[0]:
             return False
@@ -777,7 +792,8 @@ def count_passive(lobby, ability):
                for card in unit.stats.attacken)
 
 
-def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, calm=True, prepared=True):
+def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, calm=True, prepared=True, rage=True,
+                    bonus=0):
     ability = card.attacke
     name = ability.name.removesuffix(' (WIP)')
     keywords = keys(card)
@@ -792,9 +808,9 @@ def expected_damage(lobby, owner, card, target, *, off_turn=False, meadow=0, cal
         return 0
     hits = MULTIHIT.get(name, 1)
     armor = 15 * sum(ab.attacke is eng.Metallschild for ab in target.stats.attacken)
-    modifier = (owner.stats.wut + (owner.stats.dmgmod if prepared else 0)
+    modifier = ((owner.stats.wut if rage else 0) + (owner.stats.dmgmod if prepared else 0)
                 + (lobby.atkmod if calm else 0) - target.stats.reduction - armor
-                - (20 * meadow if off_turn else 0))
+                - (20 * meadow if off_turn else 0) + bonus)
     return max(0, base + hits * modifier)
 
 
@@ -827,16 +843,13 @@ def attack_pressure(lobby, unit, enemy, meadow):
 def sustained_damage_lost(lobby, caster, target, repeatable):
     if lobby.atkmod >= 0:
         return 0
-    # Score the damage the caster can actually replace in its normal slot. A
-    # fixed-damage backup can make Ruhe far less useful than a single hit implies.
-    sustained = [card for card in caster.stats.attacken if remaining(caster, card) is None
-                 and not (keys(card) & {eng.Passiv, eng.Extra})]
-    observed_uses = 0 if caster.is_monster else (1 if caster.stats.wut > 0 else 2)
-    if not any(card.n_used >= observed_uses and spell_damage(card.attacke, caster) for card in sustained):
-        return 0
-    normal = max((expected_damage(lobby, caster, card, target, calm=False, prepared=False)
+    # Measure which repeatable damage Ruhe actually took away. Casting an
+    # attack must not create a new penalty, and permanent rage can win back
+    # lost damage rather than increasing the hypothetical loss.
+    normal = max((expected_damage(lobby, caster, card, target, calm=False, prepared=False, rage=False)
                   / max((key.value for key in keys(card) if key.category == 1), default=1)
-                  for card in sustained), default=0)
+                  for card in caster.stats.attacken if remaining(caster, card) is None
+                  and not keys(card) & {eng.Passiv, eng.Extra}), default=0)
     # Beyond the next exchange, repeated suppression matters less near lethal
     # or the turn limit. The regular pressure score already covers one exchange.
     if caster.is_monster:
@@ -871,14 +884,28 @@ def counter_reserve(lobby, mage, enemy):
     return min(96, .57 * threat) + (18 if threat >= mage.stats.leben else 0)
 
 
-def stored_damage_value(unit):
+def stored_damage_value(lobby, unit, enemy):
     if not unit.stats.dmgmod:
         return 0
-    # Wut and Vorbereitung apply to every hit of the next multi-hit attack.
-    multiplier = max((MULTIHIT.get(card.attacke.name, 1) for card in unit.stats.attacken
-                      if card.attacke.name not in FIXED_DAMAGE and eng.kein_Schaden not in keys(card)
-                      and spell_damage(card.attacke, unit) > 0 and remaining(unit, card) != 0), default=0)
-    return .72 * multiplier * unit.stats.dmgmod
+    # Look at actual damage now and how much the reserve contributes once
+    # remaining Extra buffs can raise per-hit damage above Ruhe's floor.
+    followup = sum((remaining(unit, card) or 0) * (20 if card.attacke is eng.Wut else 10)
+                   for card in unit.stats.attacken if card.attacke in (eng.Wut, eng.Feurige_Waffen))
+    monsters = side(lobby, enemy.spieler_id)[1:]
+    targets = [enemy, *monsters] if enemy.stats.spott or not any(m.stats.spott for m in monsters) else monsters
+    value = 0
+    bonuses = ((0, .48), (followup, .30)) if followup else ((0, .48),)
+    for card in unit.stats.attacken:
+        if remaining(unit, card) == 0 or keys(card) & {eng.Passiv, eng.kein_Schaden}:
+            continue
+        for target in targets:
+            if target.stats.spiegelschilder:
+                continue
+            for bonus, discount in bonuses:
+                hit = expected_damage(lobby, unit, card, target, bonus=bonus)
+                base = expected_damage(lobby, unit, card, target, prepared=False, bonus=bonus)
+                value = max(value, discount * (min(target.stats.leben, hit) - min(target.stats.leben, base)))
+    return value
 
 
 def locked_value(lobby, owner, card, target):
@@ -919,7 +946,8 @@ def position(lobby, pid, snow, meadow):
     stats = mage.stats
     cards = stats.attacken
     score = stats.leben - max(0, 130 - stats.leben) * .32 + .07 * stats.maxLeben
-    score += 62 * stats.spiegelschilder + 56 * stats.letzte_chancen + 2.45 * stats.wut + stored_damage_value(mage)
+    score += 62 * stats.spiegelschilder + 56 * stats.letzte_chancen + 2.45 * stats.wut
+    score += stored_damage_value(lobby, mage, enemy)
     score += min(220, sum(secret_value(secret) for secret in stats.geheimnisse) * .72)
     score += min(15, 2 * len(mage.atk_known))
     score += counter_reserve(lobby, mage, enemy)
@@ -989,7 +1017,7 @@ def position(lobby, pid, snow, meadow):
             monster_value -= .55 * next_slot
         monster_value += taunt_factor * min(160, st.leben) if st.spott and not stats.spott else 0
         monster_value += .54 * sum(secret_value(secret) for secret in st.geheimnisse)
-        monster_value += 2 * st.wut + stored_damage_value(monster)
+        monster_value += 2 * st.wut + stored_damage_value(lobby, monster, enemy)
     score += monster_value if monster_value <= 360 else 360 + .72 * (monster_value - 360)
     score += teaching_potential * min(1, stats.leben / 185)
     # Independent slots can close a duel even when neither mage has lethal alone.
@@ -1018,6 +1046,65 @@ def evaluate(lobby, pid):
 
 class SearchExpired(Exception):
     pass
+
+
+def prioritize_early_removal(lobby, best, candidates):
+    pid = lobby.priority
+    if best is None or lobby.reaktion or lobby.turntime % 5 != 1 or best.first != (1 - pid, 0):
+        return best
+    owner = character(lobby, pid, best.owner)
+    card = owner.stats.attacken[best.slot]
+    enemy = character(lobby, 1 - pid, 0)
+    meadow = count_passive(lobby, eng.Grüne_Wiese)
+    chip = expected_damage(lobby, owner, card, enemy, off_turn=True, meadow=meadow)
+    if not chip or chip >= enemy.stats.leben:
+        return best
+    # Redirect the same cast when preventing a ready monster's swing is
+    # worth more than a nonlethal hit to its mage.
+    for move in candidates:
+        if move is None or (move.owner, move.slot) != (best.owner, best.slot) or move.first == (1 - pid, 0):
+            continue
+        target = character(lobby, *move.first)
+        if target.is_monster and not target.stats.geheimnisse:
+            threat = removable_monster_threat(lobby, owner, card, target, meadow)
+            removal = threat + .35 * min(threat, target.stats.leben)
+            if removal > chip:
+                best, chip = move, removal
+    return best
+
+
+def prepare_scaling_hit(lobby, best, ranked):
+    if best is None or lobby.reaktion or lobby.turntime % 5 != 2:
+        return best
+    pid = lobby.priority
+    owner = character(lobby, pid, best.owner)
+    card = owner.stats.attacken[best.slot]
+    if card.attacke is not eng.Langsam_aber_sicher or (not owner.is_monster and count_passive(lobby, eng.Schneesturm)):
+        return best
+    target = character(lobby, *best.first)
+    if (not target.is_monster and not (target.stats.spiegelschilder or target.stats.letzte_chancen)
+            and expected_damage(lobby, owner, card, target) >= target.stats.leben):
+        return best
+
+    # Keep the search's chosen attack, but take an Extra that improves it first.
+    # The next decision will still react to what happens during that Extra.
+    mage = character(lobby, pid, 0)
+    for outcome in sorted(ranked, key=lambda row: row.score, reverse=True):
+        move = outcome.move
+        if move is None or move.owner != best.owner:
+            continue
+        extra = owner.stats.attacken[move.slot]
+        if eng.Extra not in keys(extra):
+            continue
+        if extra.attacke in (eng.Grüne_Karte, eng.Wachsames_Auge2):
+            return move
+        if extra.attacke is eng.Messerstich:
+            if owner.stats.dmgmod:
+                continue
+            hit_target = character(lobby, *move.first)
+            if mage.stats.leben > 100 or not (hit_target.stats.geheimnisse or hit_target.stats.spiegelschilder):
+                return move
+    return best
 
 
 def candidate_moves(lobby, limit):
@@ -1193,9 +1280,9 @@ async def choose_move(lobby, seconds=.70):
     rng = random.Random(seed)
     search = Search(pid, seed, seconds)
     best = None
+    ranked = []
     try:
         first = belief(lobby, pid, rng, 0)
-        ranked = []
         for start in range(0, len(candidates), 5):
             ranked.extend(await search.outcomes(first, candidates[start:start + 5]))
             if ranked:
@@ -1218,7 +1305,8 @@ async def choose_move(lobby, seconds=.70):
             replies[outcome.move] = reaction_score(outcome.score, score), settled
         combined = {move: blend_worlds(visible[move][0], replies[move][0]) for move in replies}
         if not combined:
-            return best
+            best = prepare_scaling_hit(lobby, best, ranked)
+            return prioritize_early_removal(lobby, best, candidates)
         best = max(combined, key=combined.get)
 
         # Search deeper only when every finalist can be compared at that depth.
@@ -1258,4 +1346,5 @@ async def choose_move(lobby, seconds=.70):
         pass
     finally:
         random.setstate(actual_random)
-    return best
+    best = prepare_scaling_hit(lobby, best, ranked)
+    return prioritize_early_removal(lobby, best, candidates)

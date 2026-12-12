@@ -118,6 +118,45 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((bot.stats.n_attacken, bot.stats.atk_eingesetzt), (1, (False, False)))
         self.assertEqual(duel.n_gelbe_Karte, 0)
 
+    async def test_spam_casts_messerstich_before_a_nonlethal_scaling_hit(self):
+        for health, order in ((375, (ext.Messerstich, ext.Langsam_aber_sicher)),
+                              (100, (ext.Langsam_aber_sicher,))):
+            with self.subTest(health=health):
+                duel, human, bot = game(ext)
+                duel.turntime, duel.priority, duel.atkmod = 37, 1, -30
+                human.stats.leben = health
+                bot.stats.n_attacken = 12
+                human.stats.attacken = [ext.AttackeBesitz(ext.Schwertschlag)]
+                bot.atk_known = human.stats.attacken[:]
+                bot.stats.attacken = list(map(ext.AttackeBesitz, (ext.Langsam_aber_sicher, ext.Messerstich)))
+                for ability in order:
+                    move = await completed_bot.choose_move(duel)
+                    self.assertIs(bot.stats.attacken[move.slot].attacke, ability)
+                    await completed_bot.apply(duel, move)
+                self.assertEqual(human.stats.leben, max(0, health - (110 if len(order) == 2 else 100)))
+
+    async def test_bot_spends_prepared_wut_or_uses_verrat_when_hits_are_suppressed(self):
+        for calm, rage, stored, expected, damage in (
+                (0, 0, 20, ext.Letzter_Wille, 200), (-60, 20, 0, ext.Verrat, 40)):
+            with self.subTest(calm=calm):
+                duel, human, bot = game(ext)
+                duel.turntime, duel.priority, duel.atkmod = 17, 1, calm
+                bot.stats.wut, bot.stats.dmgmod = rage, stored
+                human.stop_react = bot.stop_react = True
+                human.stats.attacken = [ext.AttackeBesitz(ext.Sicherer_Schlag, last_used=12, n_used=1),
+                                        ext.AttackeBesitz(ext.Ruhe, n_used=2), ext.AttackeBesitz(ext.Zweite_Chance)]
+                bot.atk_known = human.stats.attacken[:]
+                core, _ = completed_bot.BUILDS[11]
+                bot.stats.attacken = [ext.AttackeBesitz(getattr(ext, key)) for key in core]
+                for card in bot.stats.attacken:
+                    if card.attacke in (ext.Wut, ext.Feurige_Waffen):
+                        card.last_used, card.n_used = 17, 2 if calm else int(card.attacke is ext.Wut)
+                move = await completed_bot.choose_move(duel)
+                self.assertIs(bot.stats.attacken[move.slot].attacke, expected)
+                await completed_bot.apply(duel, move)
+                await ext.passen(duel)
+                self.assertEqual((human.stats.leben, bot.stats.atk_eingesetzt), (500 - damage, (True, False)))
+
     async def test_bot_distinguishes_an_idle_tree_from_revealed_sacrifice_fuel(self):
         for support, expected in ((ext.Heilung, (0, 0)), (ext.Opfer, (0, 1))):
             with self.subTest(support=support.name):
@@ -168,6 +207,31 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         await ext.passen(duel)
         self.assertEqual(len(human.monster), 1)
         self.assertEqual(machine.stats.atk_eingesetzt, (True, False))
+
+    async def test_bot_removes_a_ready_tree_before_its_attack_even_if_it_must_borrow(self):
+        for used in ((False, False), (True, False)):
+            with self.subTest(used=used):
+                duel, human, machine = game(ext)
+                duel.turntime, duel.priority = 11, 1
+                for player in (human, machine):
+                    player.stop_start = player.stop_end = player.stop_react = True
+                human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Lebender_Baum, ext.Lehren, ext.Schwertschlag)))
+                machine.atk_known = human.stats.attacken[:]
+                machine.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schneller, ext.Sicherer_Schlag, ext.Metallschild)))
+                machine.stats.atk_eingesetzt = used
+                ext.monster(duel, human, 0, 60)
+                tree = human.monster[0]
+                tree.stats.atk_eingesetzt = (False, False)
+                ext.lehre(tree, ext.Schwertschlag)
+                await ext.attacke_einsetzen(duel, machine, machine.stats.attacken[0],
+                                           t_1=machine, t_atk=machine.stats.attacken[1])
+                await ext.passen(duel)
+                move = await completed_bot.choose_move(duel)
+                self.assertEqual((move.slot, move.first), (1, (0, 1)))
+                await completed_bot.apply(duel, move)
+                await ext.passen(duel)
+                self.assertEqual((duel.turntime, machine.stats.leben, human.monster), (11, 500, []))
+                self.assertEqual(machine.stats.atk_eingesetzt, (True, used[0]))
 
     async def test_bot_borrows_its_next_slot_for_lethal_verrat_before_the_opponent_main(self):
         for health, storm in ((75, False), (85, True)):
