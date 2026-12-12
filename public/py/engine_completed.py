@@ -151,7 +151,8 @@ Geschenk_des_Lebens = Attacke(name="Geschenk des Lebens", text="Verleihe allen f
                               keywords=[], type=0)
 Gleichheit = Attacke(name="Gleichheit", text="Gleiche die Leben deines Gegners deinen Leben an",
                      keywords=[nicht_Schnell], type=0)
-Hartes_Training = Attacke(name="Hartes Training", text="Erhalte 15 Wut", keywords=[], type=0)
+HARTES_TRAINING_RAGE = 20
+Hartes_Training = Attacke(name="Hartes Training", text=f"Erhalte {HARTES_TRAINING_RAGE} Wut", keywords=[], type=0)
 Heilung = Attacke(name="Heilung", text="Heile 100 Leben", keywords=[Super3], type=0, targets=[True, 0, 0, 0])
 Immer_vorbereitet = Attacke(name="Immer vorbereitet",
                             text="Wähle vor Spielbeginn 3 Rangeleien und füge sie zu deinen Attacken hinzu",
@@ -1234,7 +1235,7 @@ async def attacken_ausführen(lobby: Lobby):
                             lobby.clients[atk.owner.spieler_id - 1].spieler.stats.maxLeben = lobby.clients[
                                 atk.owner.spieler_id].spieler.stats.maxLeben
                         case "Hartes Training":
-                            add_wut(atk.owner, 15)
+                            add_wut(atk.owner, HARTES_TRAINING_RAGE)
                         case "Heilung":
                             if atk.attacke.type == 0:
                                 heilen(lobby, atk, 100)

@@ -313,6 +313,49 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
                     rotation.add(loadout)
                     last = loadout
 
+    def test_both_spam_variants_share_one_rotation_slot(self):
+        base, skirmishes = completed_bot.BUILDS[4]
+        for variant in (base, completed_bot.WALL_SPAM_CORE):
+            with self.subTest(variant=variant):
+                with patch.object(completed_bot.random.SystemRandom, 'choice', side_effect=[
+                        (base, skirmishes), variant]):
+                    pick = completed_bot.new_loadout()
+                self.assertEqual(pick['base'], list(variant))
+                self.assertEqual(pick['practice_rotation'], [list(base + skirmishes)])
+                with patch.object(completed_bot.random.SystemRandom, 'choice', side_effect=lambda pool: pool[4]) as choice:
+                    completed_bot.new_loadout(pick)
+                self.assertNotIn((base, skirmishes), choice.call_args.args[0])
+
+    async def test_doppelter_spott_lets_the_attacker_pick_the_mage_through_wand(self):
+        duel, human, machine = game(ext)
+        ext.monster(duel, machine, 0, 50, spott=True)
+        double_taunt = ext.AttackeBesitz(ext.Doppelter_Spott)
+        human.stats.attacken = [double_taunt]
+        machine.atk_known = [double_taunt]
+        self.assertEqual(completed_bot.character_targets(duel, 0, ext.Schwertschlag), [(1, 1)])
+        self.assertEqual(completed_bot.character_targets(duel, 0, ext.Doppelter_Spott), [(1, 0)])
+        await ext.attacke_einsetzen(duel, human, double_taunt, t_1=machine, t_2=machine)
+        self.assertEqual(completed_bot.character_targets(duel, 0, ext.Schwertschlag), [(1, 0), (1, 1)])
+
+    async def test_bot_trains_the_reflect_and_sacrifice_payoffs(self):
+        duel, human, machine = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        for player in (human, machine):
+            player.stop_start = player.stop_end = player.stop_react = True
+        human.stats.leben, machine.stats.leben = 450, 400
+        human.stats.attacken = list(map(ext.AttackeBesitz, (ext.Schwertschlag, ext.Verrat)))
+        machine.atk_known = human.stats.attacken[:]
+        for index, ability in ((6, ext.Spiegelschild), (7, ext.Opfer)):
+            machine.stats.attacken = [ext.AttackeBesitz(getattr(ext, key))
+                                      for group in completed_bot.BUILDS[index] for key in group]
+            targets = completed_bot.ability_targets(duel, 1, 'Geschwindigkeitstraining')
+            self.assertEqual([machine.stats.attacken[slot].attacke for _, _, slot in targets], [ability])
+        ext.monster(duel, machine, 0, 150)
+        ext.monster(duel, machine, 0, 150)
+        self.assertEqual(completed_bot.character_targets(duel, 1, ext.Opfer), [])
+        duel.stack.attacken.append(ext.AttackeEingesetzt(ext.Schwertschlag, human, t_1=machine.monster[0]))
+        self.assertEqual(completed_bot.character_targets(duel, 1, ext.Opfer), [(1, 1)])
+
     async def test_practice_uses_a_private_bot_loadout_and_normal_setup(self):
         for module, bot, mode in ((eng, practice_bot, 'original'), (ext, completed_bot, 'completed')):
             with self.subTest(mode=mode), patch.object(bridge, 'eng', module), patch.object(bridge, 'practice_bot', bot):
@@ -524,6 +567,34 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         await ext.passen(duel)
         self.assertEqual((duel.atkmod, calm.n_used), (-60, 2))
 
+    async def test_tempo_uses_pressure_or_second_calm_before_horizon(self):
+        for monster_count, health, enemy_attack, expected in (
+                (2, 260, ext.Freund_der_Tiere, ext.Sicherer_Schlag),
+                (3, 105, ext.Sicherer_Schlag, ext.Ruhe)):
+            with self.subTest(monsters=monster_count):
+                duel, human, machine = game(ext)
+                duel.turntime, duel.priority, duel.atkmod, duel.healmod = 37, 1, -30, -30
+                human.stats.leben, machine.stats.leben = 110, health
+                for player in (human, machine):
+                    player.stop_start = player.stop_end = player.stop_react = True
+                machine.stats.attacken = list(map(ext.AttackeBesitz, (
+                    ext.Sicherer_Schlag, ext.Zweite_Chance, ext.Über_dem_Horizont, ext.Ruhe,
+                )))
+                machine.stats.attacken[3].n_used = 1
+                human.stats.attacken = [ext.AttackeBesitz(enemy_attack)]
+                machine.atk_known = human.stats.attacken[:]
+                for _ in range(monster_count):
+                    ext.monster(duel, human, 50, 50)
+                move = await completed_bot.choose_move(duel)
+                self.assertIs(machine.stats.attacken[move.slot].attacke, expected)
+                await completed_bot.apply(duel, move)
+                await ext.passen(duel)
+                if expected is ext.Ruhe:
+                    self.assertTrue(all(completed_bot.expected_damage(
+                        duel, unit, unit.stats.attacken[0], machine) == 0 for unit in human.monster))
+                else:
+                    self.assertEqual(human.stats.leben, 20)
+
     async def test_bot_skips_equalization_when_the_same_finisher_is_already_lethal(self):
         duel, human, bot = game(ext)
         duel.turntime, duel.priority = 137, 1
@@ -624,7 +695,7 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_effects_match_completed(self):
         names=['Feuerkobold','Feurige_Waffen','Finale','Finales_Ritual','Freund_der_Tiere','Geheime_Mission',
-               'Gelbe_Karte','Geschenk_des_Lebens','Gleichheit','Hartes_Training','Heilung','Karnickel',
+               'Gelbe_Karte','Geschenk_des_Lebens','Gleichheit','Heilung','Karnickel',
                'Langsam_aber_sicher','Lebender_Baum','Lebender_Schild','Lehren','Letzte_Chance','Letzter_Wille',
                'Meister_der_Magie','Messerstich','Messerwürfe','Spiegelschild','Vorbereitung','Wand','Wut',
                'Über_dem_Horizont','Grüne_Karte','Neu_geboren','Ruhe','Sandsturm','Schwertschlag','Seelenschlag','Sicherer_Schlag']
@@ -639,6 +710,16 @@ class OriginalRules(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(results[0],results[1],name)
 
 class CompletedRules(unittest.IsolatedAsyncioTestCase):
+    async def test_hartes_training_grants_twenty_rage_in_completed(self):
+        for engine, expected in ((eng, 15), (ext, 20)):
+            with self.subTest(engine=engine.__name__):
+                duel, caster, _ = game(engine)
+                training = engine.AttackeBesitz(engine.Hartes_Training)
+                caster.stats.attacken = [training]
+                await engine.attacke_einsetzen(duel, caster, training)
+                self.assertEqual(caster.stats.wut, expected)
+                self.assertIn(str(expected), training.attacke.text)
+
     async def test_mind_control_keeps_delayed_targeting_with_its_caster(self):
         duel, caster, opponent = game(ext)
         mind_control = ext.AttackeBesitz(ext.Gedankenkontrolle)

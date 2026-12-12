@@ -17,6 +17,13 @@ assert shield_definition in completed
 completed = completed.replace(shield_definition, '''Super2 = Keyword(name="Super2", text="kann nur alle zwei Züge eingesetzt werden", category=1, value=2)
 Lebender_Schild = Attacke(name="Lebender Schild", text="Wähle einen Charakter. Verleihe ihm Spott",
                           keywords=[Super2], type=0, targets=[True, 0, 0, 0])''', 1)
+training_definition = 'Hartes_Training = Attacke(name="Hartes Training", text="Erhalte 15 Wut", keywords=[], type=0)'
+assert completed.count(training_definition) == 1
+completed = completed.replace(training_definition, '''HARTES_TRAINING_RAGE = 20
+Hartes_Training = Attacke(name="Hartes Training", text=f"Erhalte {HARTES_TRAINING_RAGE} Wut", keywords=[], type=0)''')
+training_effect = 'case "Hartes Training":\n                            add_wut(atk.owner, 15)'
+assert completed.count(training_effect) == 1
+completed = completed.replace(training_effect, training_effect.replace('15', 'HARTES_TRAINING_RAGE'))
 completed = completed.replace('case "Schuss und Schlag":\n                            pass', '''case "Schuss und Schlag" | "Schuss und Schlag (WIP)":
                             await completed_split_strike(lobby, atk)''')
 # Schild und Schwert needs a character target; absence of a pending stack target does not prevent the damage.

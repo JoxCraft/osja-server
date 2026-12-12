@@ -82,7 +82,8 @@ def choose_bid(initiative, own_limit, opponent_limit, history, rng):
 # appears in several decks. This also lets variants share match evidence.
 STYLES = (
     ('Opfer', 'sacrifice'), ('Lebenslehre', 'teaching'), ('Zyklus_des_Lebens', 'revival'),
-    ('Zauberkunststück', 'secrets'), ('Gelbe_Karte', 'yellow'),
+    ('Alles_wird_gut', 'revival'), ('Zauberkunststück', 'secrets'), ('Zaubertrick', 'secrets'),
+    ('Gelbe_Karte', 'yellow'),
     ('Langsam_aber_sicher', 'scaling'), ('Finale', 'finale'),
     ('Letzter_Wille', 'multihit'), ('Schild_und_Schwert', 'block'), ('Hartes_Training', 'training'),
     ('Gleichheit', 'equalization'), ('Finales_Ritual', 'ritual'),

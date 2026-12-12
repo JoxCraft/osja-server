@@ -66,7 +66,7 @@ The bot weighs the HP cost of a bid against the estimated value of going first. 
 ## Original and Completed rules
 
 - **Original:** executes the submitted Python engine unchanged, including its quirks and unfinished abilities.
-- **Completed:** implements Zellteilung and Schuss und Schlag, includes rule fixes, and gives Lebender Schild **Super 2**. Lebender Schild uses the same cooldown rules as the other Super abilities and cannot be taught with Lebenslehre or selected for Alles oder nichts.
+- **Completed:** implements Zellteilung and Schuss und Schlag, includes rule fixes, gives Lebender Schild **Super 2**, and makes Hartes Training grant **20 Wut**. Lebender Schild uses the same cooldown rules as the other Super abilities and cannot be taught with Lebenslehre or selected for Alles oder nichts.
 
 The host chooses the ruleset when creating a room. Completed is the default. To practice under Original rules, visit `/?practice=original`.
 
