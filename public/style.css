@@ -307,4 +307,28 @@ button.fighter-sprite{display:block;padding:0;border:0;background:transparent}
 .effect-equality{animation:equalityFx 1.15s ease-in-out both;filter:drop-shadow(0 0 8px #cbdff5)}
 @keyframes equalityFx{0%{opacity:0;transform:scale(.75)}25%{opacity:1;transform:scale(1)}65%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}
 
-.turn-clock{font-variant-numeric:tabular-nums;font-weight:650;color:#d9d4c9}.turn-clock.clock-running{color:#eacb8b}.turn-clock.clock-low{color:#ef8585}.hourglasses{display:inline-flex;gap:3px;white-space:nowrap;vertical-align:middle}.hourglasses .spent{opacity:.22;filter:grayscale(1)}
+/* Turn clock: quiet, compact readout aligned to each health bar. */
+.hero-clock-row{display:flex;justify-content:flex-start;margin-top:7px;line-height:1}
+.enemy .hero-clock-row{justify-content:flex-end}
+.clock-display{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;vertical-align:middle;line-height:1;max-width:100%}
+.turn-clock{font-variant-numeric:tabular-nums;font-feature-settings:"tnum";font-weight:650;font-size:15px;letter-spacing:.025em;min-width:3ch;color:#a8a9b5}
+.turn-clock.clock-running{color:#f0d7a1}
+.turn-clock.clock-low{color:#ef8585}
+.hourglasses{display:inline-flex;align-items:center;gap:3px;padding-left:8px;border-left:1px solid #aeb1c035;color:#b9a784}
+.hourglass{display:inline-flex;align-items:center;justify-content:center;width:13px;height:16px}
+.hourglass svg{width:13px;height:16px;flex:none}
+.clock-active .hourglasses{color:#e8c98d}
+.hourglasses .spent{color:#777986;opacity:.38}
+.hourglasses .spent .hourglass-sand{display:none}
+.hero-status:empty{display:none}
+.hero-status{margin-top:5px}
+.modal-subtitle .clock-display{margin:0 2px}
+.monster-stat-name,.monster-stat-hp{display:block;white-space:nowrap}
+.monster-secret-count{color:#d6b9eb;font-variant-numeric:tabular-nums}
+#action-hint{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;row-gap:3px;max-width:none}
+#action-hint:empty{display:none}
+.character-counter{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+.character-counter+.character-counter{padding-left:9px;border-left:1px solid #77798655}
+.character-counter strong{color:#ded9e3;font-weight:650}
+.character-counter.secret-stat strong{color:#d6b9eb}
+@media(max-width:700px){.hero-clock-row{margin-top:5px}.clock-display{gap:5px}.turn-clock{font-size:13px}.hourglasses{gap:1px;padding-left:5px}.hourglass,.hourglass svg{width:11px;height:14px}#action-hint{column-gap:6px;row-gap:2px;font-size:10px}.character-counter+.character-counter{padding-left:5px}}
