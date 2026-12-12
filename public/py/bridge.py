@@ -361,10 +361,11 @@ def snapshot(viewer=0):
                     keywords=list(dict.fromkeys((getattr(a,'played_keywords',None) or [k.name for k in a.attacke.keywords])+(['kein Schaden'] if getattr(a,'nodmg',False) else []))))
                for i,a in enumerate(game.stack.attacken) for name,text in [effect_copy(a.attacke)]])
 
-async def start(names, selected_mode='completed', is_practice=False, practice_profile=None):
+async def start(names, selected_mode='completed', is_practice=False, practice_profile=None, previous_bot_loadout=None):
     global game,picks,payments,messages,mode,practice,rematches
     install_monster_artwork(eng)
-    previous_bot_loadout = picks.get(1) if practice and selected_mode == mode else None
+    if previous_bot_loadout is None and practice and selected_mode == mode:
+        previous_bot_loadout = picks.get(1)
     if previous_bot_loadout is not None and practice_profile is None:
         practice_profile = getattr(game, 'practice_profile', None)
     picks={};payments={};messages=[[],[]];mode=selected_mode;practice=is_practice;rematches=set()
@@ -542,5 +543,10 @@ async def call(method,args):
     elif method=='checkpoint': result=checkpoint()
     elif method=='restore': result=restore(args)
     elif method=='practice_memory': result=getattr(game, 'practice_profile', None) if practice else None
+    elif method=='practice_rematch_seed':
+        if not practice or game.phase != 3:
+            raise ValueError('Finish this practice duel first.')
+        result=dict(names=[c.spieler.name for c in game.clients], selected_mode=mode, is_practice=True,
+                    practice_profile=game.practice_profile, previous_bot_loadout=picks[1])
     else: raise ValueError('Unknown bridge method')
     return json.dumps(result,ensure_ascii=False)

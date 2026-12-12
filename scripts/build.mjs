@@ -1,9 +1,12 @@
 import {readFileSync,writeFileSync,mkdirSync,readdirSync,statSync,rmSync,existsSync} from 'node:fs';
 import {join,extname} from 'node:path';
+import {createHash} from 'node:crypto';
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.py':'text/plain; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.md':'text/plain; charset=utf-8'};
 const assets={};
 function walk(dir,base='') {for(const name of readdirSync(dir)){const f=join(dir,name),p=base+'/'+name;if(statSync(f).isDirectory())walk(f,p);else if(!name.endsWith('.pyc'))assets[p]={type:types[extname(name)]||'application/octet-stream',body:readFileSync(f,'utf8')};}}
 walk('public');
+const appRevision=createHash('sha256').update(assets['/app.js'].body).digest('hex').slice(0,12);
+assets['/index.html'].body=assets['/index.html'].body.replace('src="/app.js"',`src="/app.js?v=${appRevision}"`);
 rmSync('dist',{recursive:true,force:true});mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:true});
 const source=readFileSync('worker/index.js','utf8');
 const assetBundle='\nconst ASSETS = '+JSON.stringify(assets)+';\n';
