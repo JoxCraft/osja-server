@@ -83,9 +83,13 @@ def choose_bid(initiative, own_limit, opponent_limit, history, rng):
 STYLES = (
     ('Opfer', 'sacrifice'), ('Lebenslehre', 'teaching'), ('Zyklus_des_Lebens', 'revival'),
     ('Zauberkunststück', 'secrets'), ('Gelbe_Karte', 'yellow'),
-    ('Langsam_aber_sicher', 'scaling'), ('Letzter_Wille', 'multihit'),
+    ('Langsam_aber_sicher', 'scaling'), ('Finale', 'finale'),
+    ('Letzter_Wille', 'multihit'), ('Schild_und_Schwert', 'block'), ('Hartes_Training', 'training'),
+    ('Gleichheit', 'equalization'), ('Finales_Ritual', 'ritual'),
+    ('Schnell_Atk', 'fast extras'),
     ('Spiegelschild', 'reflect'), ('Waffen_weg', 'disruption'),
     ('Schneesturm', 'weather'), ('Ruhe', 'calm'), ('Freund_der_Tiere', 'summons'),
+    ('Wachsames_Auge', 'lock'),
 )
 
 
@@ -105,6 +109,7 @@ FLEX_SKIRMISHES = {
     'revival': ('Sandsturm', 'Wieder_normal', 'Heilung2', 'Grüne_Wiese'),
     'reflect': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
     'disruption': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
+    'training': ('Einen_Schritt_voraus', 'Wieder_normal', 'Heilung2', 'Sandsturm'),
     'swift': ('Wieder_normal', 'Einen_Schritt_voraus', 'Sandsturm', 'Heilung2'),
     'pressure': ('Grüne_Wiese', 'Wieder_normal', 'Heilung2', 'Sandsturm', 'Einen_Schritt_voraus'),
 }

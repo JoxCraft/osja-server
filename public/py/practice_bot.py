@@ -11,41 +11,37 @@ import practice_learning as learning
 
 
 BUILDS = (
-    # Tempo Ruhe and fixed damage.
-    (('Sicherer_Schlag', 'Zweite_Chance', 'Über_dem_Horizont', 'Immer_vorbereitet',
-      'Verführerisches_Angebot', 'Bitte_extra'),
-     ('Ruhe', 'Grüne_Wiese', 'Einen_Schritt_voraus')),
-    # Repeatable scaling, Yellow Card and other protected finishers.
+    # Off-turn storm damage and repeated Ruhe serve different fixed-damage plans.
+    (('Sicherer_Schlag', 'Schneller', 'Schneesturm', 'Metallschild'), ()),
+    (('Sicherer_Schlag', 'Schneller', 'Zweite_Chance', 'Immer_vorbereitet'),
+     ('Einen_Schritt_voraus', 'Ruhe', 'Wieder_normal')),
+    # Reset Yellow Card, or set up a limited finisher backed by a Fast attack.
+    (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sichere_und_geheime_Mission'),
+     ('Einen_Schritt_voraus', 'Sandsturm', 'Grüne_Karte')),
+    (('Verrat', 'Finale', 'Zweite_Chance', 'Schneesturm'), ()),
+    # Extras feed scaling, while revival and teaching give monsters extra actions.
     (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
       'Immer_vorbereitet', 'Verführerisches_Angebot'),
      ('Einen_Schritt_voraus', 'Wachsames_Auge2', 'Grüne_Karte')),
-    (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sicherer_Schlag'),
-     ('Einen_Schritt_voraus', 'Sandsturm', 'Grüne_Karte')),
-    (('Sicherer_Schlag', 'Finale', 'Zweite_Chance', 'Immer_vorbereitet'),
-     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Sandsturm')),
-    # Secrets, revival, and reflect defenses.
-    (('Zauberkunststück', 'Prestige', 'Sicherer_Schlag', 'Über_dem_Horizont'), ()),
     (('Zyklus_des_Lebens', 'Freund_der_Tiere', 'Alles_wird_gut', 'Immer_vorbereitet'),
      ('Heilung2', 'Einen_Schritt_voraus', 'Sandsturm')),
-    (('Sicherer_Schlag', 'Spiegelschild', 'Zweite_Chance', 'Immer_vorbereitet'),
-     ('Einen_Schritt_voraus', 'Sandsturm', 'Wieder_normal')),
-    # Schneller can move fixed damage into an unused opposing-turn slot.
-    (('Sicherer_Schlag', 'Schneller', 'Metallschild', 'Immer_vorbereitet'),
-     ('Einen_Schritt_voraus', 'Sandsturm', 'Heilung2')),
-    # A durable body can keep using the repeatable attack it learns.
-    (('Lebender_Baum', 'Lebenslehre', 'Sicherer_Schlag', 'Schneller'), ()),
-    (('Waffen_weg', 'Sicherer_Schlag', 'Über_dem_Horizont', 'Immer_vorbereitet'),
-     ('Sandsturm', 'Wieder_normal', 'Einen_Schritt_voraus')),
-    # Rage can improve recurring hits across several targets or amplify a finisher.
+    (('Lebender_Baum', 'Lebenslehre', 'Geheime_Mission', 'Metallschild'), ()),
+    (('Freund_der_Tiere', 'Opfer', 'Schneller', 'Sichere_und_geheime_Mission'), ()),
+    # Convert secrets into repeatable damage, or equalize before adding life.
+    (('Zauberkunststück', 'Prestige', 'Meister_der_Magie', 'Spiegelschild'), ()),
+    (('Gleichheit', 'Verrat', 'Über_dem_Horizont', 'Metallschild'), ()),
+    # Train repeated hits and area damage, or save Wut for a five-hit burst.
     (('Hartes_Training', 'Messerwürfe', 'Metallschild', 'Immer_vorbereitet'),
      ('Sandsturm', 'Heilung2', 'Einen_Schritt_voraus')),
     (('Zweite_Chance', 'Verführerisches_Angebot', 'Letzter_Wille', 'Wut', 'Messerwürfe', 'Feurige_Waffen'), ()),
-    (('Gleichheit', 'Sicherer_Schlag', 'Wachsames_Auge', 'Spiegelschild'), ()),
-    # Snow supports either a stored finisher or off-turn Extra pressure.
-    (('Sicherer_Schlag', 'Schneller', 'Schneesturm', 'Metallschild'), ()),
+    # Lock key abilities, or trade damage while blocking from a reaction slot.
+    (('Zweite_Chance', 'Wachsames_Auge', 'Schwertschlag', 'Metallschild'), ()),
+    (('Schild_und_Schwert', 'Verrat', 'Hartes_Training', 'Metallschild'), ()),
+    # Snow can support a stored finisher or strings of off-turn Extras.
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
-    (('Schneesturm', 'Schnell_Atk', 'Verführerisches_Angebot', 'Messerstich', 'Zwei_Wünsche', 'Verrat'), ()),
+    (('Schneesturm', 'Schnell_Atk', 'Verrat', 'Messerstich', 'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
 )
+
 
 COUNTERS = ('Konter', 'Zwei Wünsche', 'Bitte extra!', 'Einen Schritt voraus')
 HEALING = (eng.Heilung.name, eng.geheimnis3.name, eng.geheimnis4.name)
@@ -223,6 +219,8 @@ def ability_impact(lobby, owner, card, target):
     if ability is eng.Freund_der_Tiere:
         # A new animal creates a 50-damage action in each future round.
         return 105 + min(35, 10 * len(character(lobby, owner.spieler_id, 0).monster))
+    if ability is eng.Lebender_Baum:
+        return 55
     if ability is eng.Feuerkobold:
         return hit + 23
     if ability is eng.Lebenslehre and character(lobby, owner.spieler_id, 0).monster:
@@ -430,7 +428,11 @@ def waits_for_later_window(lobby, owner, card):
                 return False
         if ability is eng.Ruhe and not own_turn and not owner.stats.atk_eingesetzt[0]:
             return False
-        return expected_damage(lobby, owner, card, enemy, off_turn=not own_turn) < enemy.stats.leben
+        meadow = count_passive(lobby, eng.Grüne_Wiese) if not own_turn else 0
+        damage = expected_damage(lobby, owner, card, enemy, off_turn=not own_turn, meadow=meadow)
+        if not own_turn and not owner.is_monster:
+            damage += 10 * count_passive(lobby, eng.Schneesturm)
+        return damage < enemy.stats.leben
     if ability is eng.Über_dem_Horizont and not own_turn and owner.stats.atk_eingesetzt[0]:
         if not lobby.reaktion:
             return mage.stats.leben > 100
@@ -651,6 +653,16 @@ def belief(lobby, pid, rng, sample):
                           and score >= max(threshold, confidence - 3)), None)
         if alternate is not None:
             pool = alternate
+    if pool and pool not in learned and len(fingerprints - passives) < 2:
+        # A partial match with the bot's own roster is weak evidence about
+        # reaction timing. Use the regular repeatable attack until there is
+        # more evidence for this particular template's timing.
+        for quick, normal in ((eng.Sichere_und_geheime_Mission, eng.Sicherer_Schlag),
+                              (eng.Verrat, eng.Schwertschlag)):
+            if (quick in pool and normal not in pool and (quick.name, quick.type) not in fingerprints
+                    and (normal.name, normal.type) not in fingerprints):
+                pool = [normal if card is quick else card for card in pool]
+                break
     skirmishes = any(card.attacke is eng.Immer_vorbereitet for card in own.atk_known)
     for card in (*pool, *(control if sample else pressure)):
         if (eng.Passiv in card.keywords or (card.name, card.type) in fingerprints
@@ -726,12 +738,12 @@ def attack_pressure(lobby, unit, enemy, meadow):
         else:
             prepared = damage
         next_slot = max(next_slot, prepared, .65 * ability_value(unit, card))
+        if eng.Schnell in keywords and eng.nicht_Schnell not in keywords:
+            fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow,
+                                             prepared=False))
         if left is None:
             cooldown = max((key.value for key in keywords if key.category == 1), default=1)
             repeatable = max(repeatable, damage / cooldown)
-            if eng.Schnell in keywords and eng.nicht_Schnell not in keywords:
-                fast = max(fast, expected_damage(lobby, unit, card, enemy, off_turn=True, meadow=meadow,
-                                                 prepared=False))
     return repeatable, fast, extras, next_slot
 
 
@@ -854,11 +866,24 @@ def position(lobby, pid, snow, meadow):
     score -= min(65, snow * (3 + 5 * extra_count))
     if stats.spott and monsters:
         score -= 11
+    lessons = []
+    if monsters and any(card.attacke is eng.Lebenslehre for card in cards):
+        lessons = [eng.AttackeBesitz(card.attacke) for card in cards
+                   if spell_damage(card.attacke, mage) and not any(key.category in (0, 1, 2) for key in keys(card))]
+    teaching_potential = 0
     monster_value = 0
     for monster in monsters:
         st = monster.stats
         repeatable, fast, extras, next_slot = attack_pressure(lobby, monster, enemy, meadow)
-        monster_value += 6 + .16 * min(180, st.leben) + 1.28 * repeatable + .25 * fast + .55 * extras
+        durable_output = min(.55, max(0, st.leben - 50) / 180)
+        monster_value += 6 + .16 * min(180, st.leben) + (1.28 + durable_output) * repeatable + .25 * fast + .55 * extras
+        if lessons:
+            best_lesson = max((expected_damage(lobby, monster, lesson, enemy, prepared=False)
+                               for lesson in lessons if all(known.attacke is not lesson.attacke for known in st.attacken)),
+                              default=0)
+            # Credit one viable student. A second untrained body still needs
+            # a separate teaching action before it contributes that damage.
+            teaching_potential = max(teaching_potential, .70 * (best_lesson - repeatable) * min(1, st.leben / 85))
         round_damage += repeatable + extras
         monster_value += max(0, next_slot - repeatable) * .32
         if st.atk_eingesetzt[1]:
@@ -867,6 +892,7 @@ def position(lobby, pid, snow, meadow):
         monster_value += .54 * sum(secret_value(secret) for secret in st.geheimnisse)
         monster_value += 2 * st.wut + stored_damage_value(monster)
     score += monster_value if monster_value <= 360 else 360 + .72 * (monster_value - 360)
+    score += teaching_potential * min(1, stats.leben / 185)
     # Independent slots can close a duel even when neither mage has lethal alone.
     # Shields and Taunt give the defending mage more time to answer that pressure.
     cover = sum(unit.stats.leben for unit in enemy.monster if unit.stats.spott) if not enemy.stats.spott else 0

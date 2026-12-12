@@ -169,6 +169,24 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(human.monster), 1)
         self.assertEqual(machine.stats.atk_eingesetzt, (True, False))
 
+    async def test_bot_borrows_its_next_slot_for_lethal_verrat_before_the_opponent_main(self):
+        for health, storm in ((75, False), (85, True)):
+            with self.subTest(storm=storm):
+                duel, human, machine = game(ext)
+                duel.turntime, duel.priority = 11, 1
+                human.stats.leben = health
+                human.stop_react = machine.stop_end = True
+                machine.stats.atk_eingesetzt = (True, False)
+                machine.stats.attacken = [ext.AttackeBesitz(ext.Verrat)]
+                if storm:
+                    machine.stats.attacken.append(ext.AttackeBesitz(ext.Schneesturm))
+                move = await completed_bot.choose_move(duel)
+                self.assertEqual((move.slot, move.first), (0, (0, 0)))
+                await completed_bot.apply(duel, move)
+                await ext.passen(duel)
+                self.assertEqual(duel.winner, machine.name)
+                self.assertEqual(machine.stats.atk_eingesetzt, (True, True))
+
     async def test_bot_accelerates_fixed_damage_without_spending_its_upcoming_slot(self):
         duel, human, machine = game(ext)
         duel.turntime, duel.priority = 11, 1
@@ -215,8 +233,8 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(completed_bot.moves(duel)), [None])
 
     def test_curated_loadouts_are_legal_in_both_rulesets_and_rematches_vary(self):
-        self.assertGreaterEqual(len(completed_bot.BUILDS), 12)
-        self.assertEqual(len(set(completed_bot.BUILDS)), len(completed_bot.BUILDS))
+        self.assertEqual(len(completed_bot.BUILDS), 16)
+        self.assertEqual(len({frozenset(base) for base, _ in completed_bot.BUILDS}), 16)
         for module, bot in ((eng, practice_bot), (ext, completed_bot)):
             for base, skirmishes in bot.BUILDS:
                 with self.subTest(engine=module.__name__, loadout=base):
@@ -229,6 +247,44 @@ class PracticeOpponent(unittest.IsolatedAsyncioTestCase):
                     self.assertNotEqual((tuple(pick['base']), tuple(pick['skirmishes'])), (base, skirmishes))
                     if module is eng:
                         self.assertNotIn('Schnell_Atk', pick['base'])
+
+    async def test_bot_sets_up_a_tree_and_teaches_it_repeatable_damage(self):
+        duel, human, machine = game(ext)
+        duel.turntime, duel.priority = 7, 1
+        for player in (human, machine):
+            player.stop_start = player.stop_end = player.stop_react = True
+        human.stats.attacken = [ext.AttackeBesitz(ext.Metallschild)]
+        machine.atk_known = human.stats.attacken[:]
+        machine.stats.attacken = list(map(ext.AttackeBesitz, (
+            ext.Lebender_Baum, ext.Lebenslehre, ext.Geheime_Mission, ext.Metallschild,
+        )))
+        summon = await completed_bot.choose_move(duel)
+        self.assertEqual(summon.slot, 0)
+        await completed_bot.apply(duel, summon)
+        await ext.passen(duel)
+        while duel.turntime < 17:
+            await ext.passen(duel)
+        lesson = await completed_bot.choose_move(duel)
+        self.assertEqual((lesson.slot, lesson.ability_slot, lesson.second), (1, 2, (1, 1)))
+        await completed_bot.apply(duel, lesson)
+        await ext.passen(duel)
+        self.assertIs(machine.monster[0].stats.attacken[-1].attacke, ext.Geheime_Mission)
+
+    def test_partial_roster_match_does_not_assume_an_unrevealed_fast_attack(self):
+        duel, human, machine = game(ext)
+        human.stats.attacken = list(map(ext.AttackeBesitz, (
+            ext.Gelbe_Karte, ext.Zweite_Chance, ext.Immer_vorbereitet, ext.Sichere_und_geheime_Mission,
+            ext.Einen_Schritt_voraus, ext.Sandsturm, ext.Grüne_Karte,
+        )))
+        machine.atk_known = human.stats.attacken[:3]
+        for sample in (0, 1):
+            board = completed_bot.belief(duel, 1, completed_bot.random.Random(3), sample)
+            predicted = [card.attacke for card in board.clients[0].spieler.stats.attacken]
+            self.assertIn(ext.Sicherer_Schlag, predicted)
+            self.assertNotIn(ext.Sichere_und_geheime_Mission, predicted)
+        machine.atk_known.append(human.stats.attacken[3])
+        board = completed_bot.belief(duel, 1, completed_bot.random.Random(3), 0)
+        self.assertIs(board.clients[0].spieler.stats.attacken[3].attacke, ext.Sichere_und_geheime_Mission)
 
     def test_opening_loadout_is_drawn_from_the_whole_ruleset_roster(self):
         for bot in (practice_bot, completed_bot):
