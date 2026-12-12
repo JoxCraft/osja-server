@@ -26,7 +26,7 @@ const descriptions={
  'Gelbe Karte':'Deal 100 damage. The second resolved Yellow Card deals 250 instead.',
  'Geschenk des Lebens':'Give every friendly monster +50 current and maximum health.',
  'Gleichheit':'Set your opponent’s current and maximum health equal to yours.',
- 'Hartes Training':'Gain 15 permanent Rage.',
+ 'Hartes Training':'Gain 20 permanent Rage.',
  'Heilung':'Restore up to 100 health to a character.',
  'Immer vorbereitet':'Choose 3 additional skirmishes before the duel.',
  'Karnickel':'Summon three 0 / 10 monsters.',
@@ -80,6 +80,7 @@ const descriptions={
  'Wieder normal':'Destroy a passive ability on a character.'
 };
 function description(a){
+  if(a.name==='Hartes Training'&&S.mode==='original')return 'Gain 15 permanent Rage.';
   if(/^Zauberkunststück - Part [123]\/3$/.test(nameOf(a)))return a.secret_preview?`Gain Secret ${a.secret_preview.number}: ${a.secret_preview.description}`:'Gain one of Secrets 1–7. Its current effect is known to the owner.';
   if(a.name==='Heilung'&&a.type===1)return 'Restore up to 80 health to a character.';
   if(a.name==='Schwertschlag'&&a.type===1)return 'Deal 80 damage to a character.';

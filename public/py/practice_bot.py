@@ -10,6 +10,10 @@ import engine as eng
 import practice_learning as learning
 
 
+SPAM_CORE = ('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
+             'Immer_vorbereitet', 'Verführerisches_Angebot')
+WALL_SPAM_CORE = tuple('Wand' if card == 'Zwei_Wünsche' else card for card in SPAM_CORE)
+
 BUILDS = (
     # Off-turn storm damage and repeated Ruhe serve different fixed-damage plans.
     (('Sicherer_Schlag', 'Schneller', 'Schneesturm', 'Metallschild'), ()),
@@ -19,16 +23,16 @@ BUILDS = (
     (('Gelbe_Karte', 'Zweite_Chance', 'Immer_vorbereitet', 'Sichere_und_geheime_Mission'),
      ('Einen_Schritt_voraus', 'Sandsturm', 'Grüne_Karte')),
     (('Verrat', 'Finale', 'Zweite_Chance', 'Schneesturm'), ()),
-    # Extras feed scaling, while revival and teaching give monsters extra actions.
-    (('Langsam_aber_sicher', 'Messerstich', 'Zwei_Wünsche', 'Zweite_Chance',
-      'Immer_vorbereitet', 'Verführerisches_Angebot'),
-     ('Einen_Schritt_voraus', 'Wachsames_Auge2', 'Grüne_Karte')),
-    (('Zyklus_des_Lebens', 'Freund_der_Tiere', 'Alles_wird_gut', 'Immer_vorbereitet'),
+    # Both Spam variants share a slot. The summon deck can accelerate walls or revivals.
+    (SPAM_CORE, ('Einen_Schritt_voraus', 'Wachsames_Auge2', 'Grüne_Karte')),
+    (('Freund_der_Tiere', 'Alles_wird_gut', 'Immer_vorbereitet', 'Schneller', 'Wand', 'Verführerisches_Angebot'),
      ('Heilung2', 'Einen_Schritt_voraus', 'Sandsturm')),
-    (('Lebender_Baum', 'Lebenslehre', 'Geheime_Mission', 'Metallschild'), ()),
-    (('Freund_der_Tiere', 'Opfer', 'Schneller', 'Sichere_und_geheime_Mission'), ()),
+    (('Gleichheit', 'Immer_vorbereitet', 'Spiegelschild', 'Zweite_Chance', 'Verführerisches_Angebot', 'Verrat'),
+     ('Geschwindigkeitstraining', 'Einen_Schritt_voraus', 'Gutes_Auge')),
+    (('Lebender_Baum', 'Opfer', 'Immer_vorbereitet', 'Langsam_aber_sicher'),
+     ('Ruhe', 'Geschwindigkeitstraining', 'Einen_Schritt_voraus')),
     # Convert secrets into repeatable damage, or equalize before adding life.
-    (('Zauberkunststück', 'Prestige', 'Meister_der_Magie', 'Spiegelschild'), ()),
+    (('Zaubertrick', 'Prestige', 'Meister_der_Magie', 'Zweite_Chance'), ()),
     (('Gleichheit', 'Verrat', 'Über_dem_Horizont', 'Metallschild'), ()),
     # Train repeated hits and area damage, or save Wut for a five-hit burst.
     (('Hartes_Training', 'Messerwürfe', 'Metallschild', 'Immer_vorbereitet'),
@@ -36,7 +40,7 @@ BUILDS = (
     (('Zweite_Chance', 'Verführerisches_Angebot', 'Letzter_Wille', 'Wut', 'Messerwürfe', 'Feurige_Waffen'), ()),
     # Lock key abilities, or trade damage while blocking from a reaction slot.
     (('Zweite_Chance', 'Wachsames_Auge', 'Schwertschlag', 'Metallschild'), ()),
-    (('Schild_und_Schwert', 'Verrat', 'Hartes_Training', 'Metallschild'), ()),
+    (('Schneesturm', 'Zwei_Wünsche', 'Konter', 'Schild_und_Schwert'), ()),
     # Snow can support a stored finisher or strings of off-turn Extras.
     (('Schneesturm', 'Finales_Ritual', 'Verrat', 'Metallschild'), ()),
     (('Schneesturm', 'Schnell_Atk', 'Verrat', 'Messerstich', 'Über_dem_Horizont', 'Verführerisches_Angebot'), ()),
@@ -94,6 +98,12 @@ def can_play(lobby, owner, ability, engine=eng):
                            not used[0], used != (True, True))
 
 
+def rotation_key(cards):
+    if cards[:len(WALL_SPAM_CORE)] == WALL_SPAM_CORE:
+        return SPAM_CORE + cards[len(WALL_SPAM_CORE):]
+    return cards
+
+
 def new_loadout(previous=None, profile=None):
     completed = hasattr(eng, 'ability_target_owner')
     # Original can leave a Fast Extra playable indefinitely in the off-turn
@@ -103,10 +113,10 @@ def new_loadout(previous=None, profile=None):
     roster += learning.learned_variants(roster, history)
     unseen = roster
     rotation = []
-    last = tuple(history[-1]['own']) if history else ()
+    last = rotation_key(tuple(history[-1]['own'])) if history else ()
     if previous:
-        last = tuple(previous.get('base', ())) + tuple(previous.get('skirmishes', ()))
-        rotation = [tuple(loadout) for loadout in previous.get('practice_rotation', ())]
+        last = rotation_key(tuple(previous.get('base', ())) + tuple(previous.get('skirmishes', ())))
+        rotation = [rotation_key(tuple(loadout)) for loadout in previous.get('practice_rotation', ())]
         if last not in rotation:
             rotation.append(last)
         unseen = [build for build in roster if build[0] + build[1] not in rotation]
@@ -115,8 +125,11 @@ def new_loadout(previous=None, profile=None):
             rotation = []
     elif last:
         unseen = [build for build in roster if build[0] + build[1] != last]
-    base, skirmishes = learning.choose_loadout(unseen, last, history, random.SystemRandom())
+    rng = random.SystemRandom()
+    base, skirmishes = learning.choose_loadout(unseen, last, history, rng)
     rotation.append(base + skirmishes)
+    if base == SPAM_CORE:
+        base = rng.choice((SPAM_CORE, WALL_SPAM_CORE))
     return dict(base=list(base), skirmishes=list(skirmishes), flags=dict(start=True, end=True, react=True),
                 practice_rotation=[list(loadout) for loadout in rotation])
 
@@ -145,6 +158,8 @@ def opening_initiative(player):
     value = 20 + .49 * early
     if names & {'Gelbe Karte', 'Freund der Tiere', 'Feuerkobold', 'Hartes Training'}:
         value += 14
+    if {'Gleichheit', 'Spiegelschild'} <= names:
+        value += 24
     if names & {'Konter', 'Zwei Wünsche'}:
         value -= 9
     return max(25, min(95, value))
@@ -221,6 +236,10 @@ def ability_impact(lobby, owner, card, target):
         return 105 + min(35, 10 * len(character(lobby, owner.spieler_id, 0).monster))
     if ability is eng.Lebender_Baum:
         return 55
+    if ability is eng.Wand:
+        return 42
+    if ability is eng.Alles_wird_gut:
+        return 55 * min(2, len(character(lobby, owner.spieler_id, 0).gy))
     if ability is eng.Feuerkobold:
         return hit + 23
     if ability is eng.Lebenslehre and character(lobby, owner.spieler_id, 0).monster:
@@ -230,7 +249,7 @@ def ability_impact(lobby, owner, card, target):
     if ability in (eng.Hartes_Training, eng.Feurige_Waffen):
         seen = character(lobby, 1 - owner.spieler_id, 0).atk_known
         hits = max((MULTIHIT.get(known.attacke.name, 1) for known in seen), default=1)
-        return 30 + hits * (15 if ability is eng.Hartes_Training else 10)
+        return 30 + hits * (getattr(eng, 'HARTES_TRAINING_RAGE', 15) if ability is eng.Hartes_Training else 10)
     if ability is eng.Sandsturm:
         for unit in character(lobby, 1 - owner.spieler_id, 0).monster:
             damage = expected_damage(lobby, owner, card, unit)
@@ -263,6 +282,9 @@ def stack_targets(lobby, pid, ability):
             continue
         if ability.name == 'Einen Schritt voraus' and not eng.is_konter_attacke(entry.attacke):
             continue
+        if ability is eng.Schild_und_Schwert and (
+                entry.nodmg or entry.attacke.name in FIXED_DAMAGE or not spell_damage(entry.attacke, entry.owner)):
+            continue
         threat = ability_impact(lobby, entry.owner, eng.AttackeBesitz(entry.attacke), character(lobby, pid, 0))
         if entry.t_1 is not None and entry.t_1.spieler_id == pid:
             threat += 20
@@ -280,6 +302,13 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
     seen = lobby.clients[pid].spieler.atk_known
     enemy = character(lobby, 1 - pid, 0)
     caster = character(lobby, pid, 0)
+    defensive_training = None
+    if name == 'Geschwindigkeitstraining':
+        names = {card.attacke.name for card in caster.stats.attacken}
+        if {'Opfer', 'Lebender Baum'} <= names:
+            defensive_training = eng.Opfer
+        elif {'Gleichheit', 'Spiegelschild'} <= names:
+            defensive_training = eng.Spiegelschild
     candidates = []
     for target_pid in (pid, 1 - pid):
         if friendly_pid is not None and target_pid != friendly_pid:
@@ -298,6 +327,9 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
                 if name in ('Schnell', 'Schneller', 'Geschwindigkeitstraining') and (
                         target_pid != pid or eng.Passiv in card_keys or eng.nicht_Schnell in card_keys
                         or eng.Schnell in card_keys):
+                    continue
+                if defensive_training is not None and (
+                        owner is not caster or card.attacke is not defensive_training or remaining(owner, card) == 0):
                     continue
                 if name == 'Schneller':
                     if spell_damage(card.attacke, owner) and card.attacke.name not in FIXED_DAMAGE:
@@ -336,6 +368,29 @@ def ability_targets(lobby, pid, name, friendly_pid=None, copy_owner=None, forced
     return sorted(candidates, reverse=True)
 
 
+def urgent_sacrifice_targets(lobby, mage, allies):
+    enemy = character(lobby, 1 - mage.spieler_id, 0)
+    seen = {id(card) for card in mage.atk_known}
+    known_hits = [expected_damage(lobby, enemy, card, mage) for card in enemy.stats.attacken
+                  if id(card) in seen and remaining(enemy, card) != 0 and eng.Passiv not in keys(card)]
+    if any(id(card) not in seen for card in enemy.stats.attacken):
+        known_hits.append(max(0, 80 + lobby.atkmod))
+    incoming = max(known_hits, default=0)
+    for monster in enemy.monster:
+        regular, _, extra, _ = attack_pressure(lobby, monster, mage, 0)
+        incoming += regular + extra
+    targets = list(range(1, len(allies)))
+    if mage.stats.leben <= incoming + 105:
+        return targets
+    # Keep growing the grove while healthy. Save a tree that is already
+    # targeted, including by a pending spell that hits the entire side.
+    threatened = [entry for entry in lobby.stack.attacken if entry.ausgeführt == 0
+                  and entry.owner.spieler_id == enemy.spieler_id and not entry.nodmg
+                  and spell_damage(entry.attacke, entry.owner)]
+    return [i for i in targets if any(entry.t_1 is allies[i] or entry.attacke is eng.Sandsturm
+                                       for entry in threatened)]
+
+
 def character_targets(lobby, pid, ability, second=False):
     name = ability.name.removesuffix(' (WIP)')
     if name in HEALING:
@@ -351,12 +406,18 @@ def character_targets(lobby, pid, ability, second=False):
             if any(unit.stats.spott for unit in allies[1:]):
                 return []
             return [(pid, i) for i in sorted(range(1, len(allies)), key=lambda i: allies[i].stats.leben, reverse=True)[:3]]
-        return [(pid, i) for i in sorted(range(1, len(allies)), key=lambda i: allies[i].stats.leben, reverse=True)[:4]]
+        targets = range(1, len(allies))
+        if ability is eng.Opfer and len(allies) > 1 and any(
+                card.attacke is eng.Lebender_Baum for card in allies[0].stats.attacken):
+            targets = urgent_sacrifice_targets(lobby, allies[0], allies)
+        return [(pid, i) for i in sorted(targets, key=lambda i: allies[i].stats.leben, reverse=True)[:4]]
     enemies = side(lobby, 1 - pid)
     if name == 'Gutes Auge':
         return [(1 - pid, i) for i, unit in enumerate(enemies) if unit.stats.geheimnisse]
     if name == 'Doppelter Spott':
-        return [(1 - pid, 0)] if not enemies[0].stats.spott and (len(enemies) > 1 or second) else []
+        if not enemies[0].stats.spott and any(unit.stats.spott for unit in enemies[1:]):
+            return [(1 - pid, 0)]
+        return []
     if name == 'Schuss und Schlag' and second:
         return [None, (1 - pid, 0), *[(1 - pid, i) for i in range(1, min(len(enemies), 4))]]
     taunts = [i for i, unit in enumerate(enemies) if unit.stats.spott]
@@ -387,12 +448,16 @@ def waits_for_later_window(lobby, owner, card):
     mage = character(lobby, owner.spieler_id, 0)
     enemy = character(lobby, 1 - owner.spieler_id, 0)
     own_turn = eng.is_my_turn(lobby, owner)
-    if ability is eng.Verrat and not owner.is_monster and not lobby.reaktion and mage.stop_start:
+    snow_control = ability is eng.Schild_und_Schwert and any(
+        card.attacke in (eng.Konter, eng.Zwei_Wünsche) and remaining(mage, card) != 0
+        for card in mage.stats.attacken)
+    if ((ability is eng.Verrat or snow_control) and not owner.is_monster
+            and not lobby.reaktion and mage.stop_start):
         # An unused normal slot can still be spent in the next opposing turn.
         # Moving the same attack there makes the opponent pay the snow tax.
         snow = count_passive(lobby, eng.Schneesturm)
         if snow:
-            if not own_turn and not owner.stats.atk_eingesetzt[0]:
+            if ability is eng.Verrat and not own_turn and not owner.stats.atk_eingesetzt[0]:
                 return False
             if own_turn and (lobby.turntime < 245 or not hasattr(eng, 'ability_target_owner')):
                 hit = expected_damage(lobby, owner, card, enemy)
@@ -754,7 +819,7 @@ def sustained_damage_lost(lobby, caster, target, repeatable):
     # fixed-damage backup can make Ruhe far less useful than a single hit implies.
     sustained = [card for card in caster.stats.attacken if remaining(caster, card) is None
                  and not (keys(card) & {eng.Passiv, eng.Extra})]
-    observed_uses = 1 if caster.stats.wut > 0 else 2
+    observed_uses = 0 if caster.is_monster else (1 if caster.stats.wut > 0 else 2)
     if not any(card.n_used >= observed_uses and spell_damage(card.attacke, caster) for card in sustained):
         return 0
     normal = max((expected_damage(lobby, caster, card, target, calm=False, prepared=False)
@@ -762,7 +827,12 @@ def sustained_damage_lost(lobby, caster, target, repeatable):
                   for card in sustained), default=0)
     # Beyond the next exchange, repeated suppression matters less near lethal
     # or the turn limit. The regular pressure score already covers one exchange.
-    future_turns = min(3.4, min(caster.stats.leben, target.stats.leben) / 82)
+    if caster.is_monster:
+        # A creature has its own slot. Removing it also costs an opposing
+        # action, so suppressing several small attackers can be worth a main.
+        future_turns = min(2, .65 + caster.stats.leben / 65)
+    else:
+        future_turns = min(3.4, caster.stats.leben / 82)
     if hasattr(eng, 'ability_target_owner'):
         future_turns = min(future_turns, max(0, (250 - lobby.turntime) / 10 - 1))
     return max(0, normal - repeatable) * future_turns
@@ -820,6 +890,17 @@ def swift_option(lobby, owner, enemy):
     return .44 * min(120, max(values, default=0))
 
 
+def defensive_speed_value(lobby, mage, card, left):
+    if left == 0 or eng.Schnell not in card.x_keywords or eng.kein_Schaden in card.x_keywords:
+        return 0
+    if card.attacke is eng.Spiegelschild:
+        return 43 * min(2, left or 0)
+    if card.attacke is eng.Opfer:
+        fuel = sacrifice_value(lobby, mage.spieler_id)
+        return 32 + min(72, .46 * fuel) if fuel else 0
+    return 0
+
+
 def position(lobby, pid, snow, meadow):
     mage, *monsters = side(lobby, pid)
     enemy = character(lobby, 1 - pid, 0)
@@ -836,12 +917,13 @@ def position(lobby, pid, snow, meadow):
         left = remaining(mage, card)
         if left != 0:
             score -= locked_value(lobby, mage, card, enemy)
+        score += defensive_speed_value(lobby, mage, card, left)
         if left is not None:
             score += min(3, left) * min(34, 8 + .17 * ability_value(mage, card))
             if card.attacke is eng.Über_dem_Horizont:
                 # This HP remains available at full health. Only discount the
                 # reserve when we might die before getting another usable slot.
-                score += min(2, left) * min(95, .65 * stats.leben)
+                score += min(2, left) * min(110, .74 * stats.leben)
         if name == 'Langsam, aber sicher':
             score += 7 * min(17, stats.n_attacken)
         elif name == 'Finales Ritual':
@@ -872,11 +954,16 @@ def position(lobby, pid, snow, meadow):
                    if spell_damage(card.attacke, mage) and not any(key.category in (0, 1, 2) for key in keys(card))]
     teaching_potential = 0
     monster_value = 0
+    taunt_factor = .57
+    if monsters and any(card.attacke is eng.Doppelter_Spott and remaining(enemy, card)
+                        for card in mage.atk_known):
+        taunt_factor *= .45
     for monster in monsters:
         st = monster.stats
         repeatable, fast, extras, next_slot = attack_pressure(lobby, monster, enemy, meadow)
         durable_output = min(.55, max(0, st.leben - 50) / 180)
         monster_value += 6 + .16 * min(180, st.leben) + (1.28 + durable_output) * repeatable + .25 * fast + .55 * extras
+        score -= sustained_damage_lost(lobby, monster, enemy, repeatable)
         if lessons:
             best_lesson = max((expected_damage(lobby, monster, lesson, enemy, prepared=False)
                                for lesson in lessons if all(known.attacke is not lesson.attacke for known in st.attacken)),
@@ -888,7 +975,7 @@ def position(lobby, pid, snow, meadow):
         monster_value += max(0, next_slot - repeatable) * .32
         if st.atk_eingesetzt[1]:
             monster_value -= .55 * next_slot
-        monster_value += .57 * min(160, st.leben) if st.spott and not stats.spott else 0
+        monster_value += taunt_factor * min(160, st.leben) if st.spott and not stats.spott else 0
         monster_value += .54 * sum(secret_value(secret) for secret in st.geheimnisse)
         monster_value += 2 * st.wut + stored_damage_value(monster)
     score += monster_value if monster_value <= 360 else 360 + .72 * (monster_value - 360)
