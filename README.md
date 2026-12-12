@@ -108,3 +108,6 @@ You can optionally run `node scripts/check-ably.mjs` to verify that the configur
 - `tests/`: rule and Worker checks.
 
 This repository contains no ChatGPT Site identity or repository credentials. It does not depend on the previously hosted preview, and your Ably key has been removed from that preview’s active configuration.
+
+### Turn clock
+Each player has 120 seconds of decision time per displayed turn (including all reactions and phases). Three hourglasses per match automatically refill the clock. After the final refill expires, the host automatically passes that player's priority windows until the next turn. The timer pauses during engine processing and disconnection; already resolving automatic effects still complete.
